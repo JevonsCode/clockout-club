@@ -265,6 +265,7 @@ export class Ring {
     this.m = m
     this.fx.clear()
     this.lean = 0
+    this.slow = 0
     if (this.act !== m.act) {
       if (this.stage) cleanup(this.stage)
       this.act = m.act
@@ -360,7 +361,16 @@ export class Ring {
     const freeze = this.hitstop > 0
     this.hitstop -= dt
     if (m.dead) this.kot += dt
-    const speed = freeze ? 0.05 : m.dead && this.kot < 0.83 ? 0.42 : this.sway > 0 ? 0.68 : 1
+    this.slow = Math.max(0, this.slow - dt)
+    const speed = freeze
+      ? 0.05
+      : m.dead && this.kot < 0.83
+        ? 0.42
+        : this.slow
+          ? 0.31
+          : this.sway > 0
+            ? 0.68
+            : 1
     const d = dt * speed
     this.t += d
     this.sway = Math.max(0, this.sway - dt)

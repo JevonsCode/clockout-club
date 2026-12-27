@@ -116,7 +116,7 @@ function close() {
     return
   }
   if (view === 'result') {
-    start(m.i, marathon, wave)
+    start(m.i, marathon)
     return
   }
   if (state === 'end') {
@@ -301,7 +301,7 @@ function endScreen() {
     'result',
     label,
     '<div class="final"><b class="rating">' +
-      rating(m.grade) +
+      (failed ? 'KO' : rating(m.grade)) +
       '</b><div><small>' +
       (marathon ? '连续得分' : '本场得分') +
       '</small><br><b class="big">' +
@@ -437,7 +437,9 @@ sheet.addEventListener('click', async (e) => {
     }
   }
 })
+let guardedAt = -10
 function block(v) {
+  if (v && !blocking) guardedAt = m.time
   blocking = v
   $('#guard').classList.toggle('on', v)
 }
@@ -509,6 +511,13 @@ function fly(a, res) {
 }
 function connect(a) {
   a.where = ring.rival.root.position.clone()
+  // Key controls aim down a lane. A lateral dodge or a recoiling rival can
+  // pull that lane outside the hitbox before the glove gets there.
+  if (a.aim === null) {
+    const dx = a.x + 0.48 * ring.lean - a.where.x
+    a.x = clamp(dx, -1.2, 1.2)
+    a.aim = Math.abs(dx) > 1.15 ? 0 : 1 - 0.21 * Math.abs(dx)
+  }
   const res = m.punch(a.kind, a.side, a.aim, a.hold)
   a.result = res
   if (!res) return
@@ -668,7 +677,7 @@ addEventListener('keydown', (e) => {
   }
   if (['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE'].includes(k)) {
     const s = k === 'KeyW' ? -side : ['KeyA', 'KeyQ'].includes(k) ? -1 : 1
-    enqueue(k === 'KeyW' ? 'up' : ['KeyQ', 'KeyE'].includes(k) ? 'hook' : 'jab', s, s * 0.33, -0.07)
+    enqueue(k === 'KeyW' ? 'up' : ['KeyQ', 'KeyE'].includes(k) ? 'hook' : 'jab', s, s * 0.37, -0.07, 0, null)
   }
 })
 addEventListener('keyup', (e) => {
@@ -676,7 +685,7 @@ addEventListener('keyup', (e) => {
   if (e.code === 'KeyF' && intent?.id === 'key') {
     const a = intent
     intent = null
-    enqueue('heavy', a.side, 0, 0, (performance.now() - a.t) * 0.001)
+    enqueue('heavy', a.side, 0, 0, (performance.now() - a.t) * 0.001, null)
   }
 })
 addEventListener('blur', () => {
@@ -720,6 +729,12 @@ function frame(now) {
     if (event) {
       ring.attack = m.cycle % 2 === 0 ? 1 : -1
       ring.sway = event === 'stagger' ? 0.41 : 0.15
+      if (event === 'block' && m.time - guardedAt <= 0.24) {
+        ring.slow = 0.68
+        m.perfect = 1.6
+        m.charge = Math.min(100, m.charge + 12)
+        toast('极限格挡 · 反击！', 720)
+      }
       audio.play(event === 'block' ? 'guard' : event === 'dodge' ? 'dodge' : 'smack', 0.8)
       hitRed = event === 'stagger'
       flash = 0.29
