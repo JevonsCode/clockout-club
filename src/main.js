@@ -1,3 +1,4 @@
+import { Guard } from './guard.js'
 import { Ring } from './ring.js'
 import { Impact } from './impact.js'
 import { Match, stages, lineup, gloves, gesture, punches, clamp, rating } from './fight.js'
@@ -10,7 +11,8 @@ const $ = (s) => document.querySelector(s),
 const game = $('#game'),
   canvas = $('#ring'),
   sheet = $('#sheet'),
-  audio = new Impact()
+  audio = new Impact(),
+  guard = new Guard()
 const theme = new Audio('art/overtime.mp3')
 theme.loop = true
 theme.volume = 0.19
@@ -25,7 +27,8 @@ function sidestep(s) {
   lastDodge = m.time
   dodgeTime = 0.44
   dodgeSide = s
-  block(false)
+  guard.cancelTouch()
+  syncGuard()
   audio.play('dodge', 0.85, s * 0.7)
 }
 const key = 'clockout-v1'
@@ -101,8 +104,7 @@ const b = (id, label, style = '', attrs = '') =>
 const row = (...els) => '<div class="row">' + els.join('') + '</div>'
 function open(name, heading, content) {
   view = name
-  intents.clear()
-  block(false)
+  resetInput()
   pending = []
   txt('#hold', '')
   toast('')
@@ -140,8 +142,7 @@ function start(i, infinite = false, count = 0) {
   prev = ''
   state = 'idle'
   pending = []
-  intents.clear()
-  block(false)
+  resetInput()
   side = -1
   m = new Match(i, store.glove, wave)
   if (!infinite) {
@@ -166,7 +167,7 @@ function start(i, infinite = false, count = 0) {
       : target && i === Number(qs.get('round')) - 1
         ? '好友挑战 · 超过 ' + target + ' 分'
         : !i
-          ? '双指齐拳　横滑摆拳　上划勾拳'
+          ? '单指直拳　双指格挡　上划勾拳'
           : lineup[m.i][2],
   )
   $('#float').replaceChildren()
@@ -267,7 +268,7 @@ function help() {
   open(
     'help',
     '出拳有讲究',
-    '<p>两根手指各管一只拳，能同时出拳，也能一手蓄力、一手打。瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。第三场起，等提示变成「反击」再出拳，或按住格挡、向下滑闪避。普通场挨打只会断连，无尽擂台三格体力用完就结算。</p><p>一星击倒，二星与三星分别看连击和本场任务。当前目标为 ' +
+    '<p>双指同时轻点拳台，立即格挡。按住左下角按钮可以持续防守。双指一起滑动能同时出拳，长按后松开能打双重拳。也可以一手蓄力、一手打。瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。第三场起，等提示变成「反击」再出拳，或按住格挡、向下滑闪避。普通场挨打只会断连，无尽擂台三格体力用完就结算。</p><p>一星击倒，二星与三星分别看连击和本场任务。当前目标为 ' +
       (6 + m.act * 3) +
       ' 连击、' +
       m.task[0] +
@@ -438,10 +439,18 @@ sheet.addEventListener('click', async (e) => {
   }
 })
 let guardedAt = -10
-function block(v) {
-  if (v && !blocking) guardedAt = m.time
-  blocking = v
-  $('#guard').classList.toggle('on', v)
+function resetInput() {
+  intents.clear()
+  guard.reset()
+  syncGuard()
+}
+function syncGuard(now = performance.now()) {
+  const active = guard.update(now)
+  if (blocking === active) return
+  if (active) guardedAt = m.time
+  blocking = active
+  $('#guard').classList.toggle('on', active)
+  $('#guard').setAttribute('aria-pressed', String(active))
 }
 function hud() {
   const ratio = m.hp / m.max
@@ -454,6 +463,7 @@ function hud() {
     hits: m.hits,
     counters: m.counters,
     breaks: m.breaks,
+    blocks: m.blocks,
     state,
     warning: m.warning.toFixed(2),
     guarding: +m.guarding,
@@ -483,7 +493,7 @@ function hud() {
     warn > 0
       ? warn > 0.52
         ? '反击！'
-        : '按住格挡'
+        : '双指点按格挡'
       : m.perfect > 0
         ? '快反击！'
         : m.guarding
@@ -543,8 +553,7 @@ function connect(a) {
     txt('#ko', 'K.O.')
     pending = []
     delay = 1.76
-    intents.clear()
-    block(false)
+    resetInput()
     toast('')
   } else if (m.charge === 100 && !m.supers && !m.aware) {
     toast('怒气已满 · 点亮下班拳', 1250)
@@ -561,6 +570,8 @@ function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1) {
     }
     pending = []
   }
+  guard.cancelTouch()
+  syncGuard()
   // Buffer the next strike per glove. A super uses both hands.
   if (kind !== 'super') {
     const queue = pending.filter(a => a.side === s && a.kind !== 'super')
@@ -594,23 +605,39 @@ canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId)
   const other = intents.values().next().value
   if (other) other.paired = true
-  intents.set(e.pointerId, {
+  const hand = {
+    touch: e.pointerType === 'touch',
     paired: !!other,
     id: e.pointerId,
     pt: aim(e),
     x: e.clientX,
     y: e.clientY,
-    t: performance.now(),
+    t: e.timeStamp,
     side: other ? -other.side : e.clientX < innerWidth * 0.48 ? -1 : e.clientX > innerWidth * 0.52 ? 1 : -side,
-  })
+  }
+  intents.set(e.pointerId, hand)
+  guard.touch(other, hand)
+  syncGuard(hand.t)
 }
+function trackMotion(e) {
+  const a = intents.get(e.pointerId)
+  if (!a?.touch || a.moved) return
+  if (Math.hypot(e.clientX - a.x, e.clientY - a.y) > 18) {
+    a.moved = true
+    syncGuard(e.timeStamp)
+  }
+}
+canvas.onpointermove = trackMotion
 canvas.onpointerup = (e) => {
   const a = intents.get(e.pointerId)
   if (!a) return
+  trackMotion(e)
+  syncGuard(e.timeStamp)
+  if (guard.consume(intents)) return
   intents.delete(e.pointerId)
   const dx = e.clientX - a.x,
     dy = e.clientY - a.y,
-    h = (performance.now() - a.t) / 1000
+    h = (e.timeStamp - a.t) / 1000
   const kind = gesture(dx, dy, h, Math.min(innerWidth, innerHeight))
   if (dy > 42 && dy > Math.abs(dx) * 1.1 && h < 0.56) {
     sidestep(a.x < innerWidth / 2 ? -1 : 1)
@@ -633,7 +660,12 @@ canvas.onpointerup = (e) => {
     Math.max(0.23, 1 - clamp(Math.hypot(p.x - x, p.y - y))),
   )
 }
-canvas.onpointercancel = canvas.onlostpointercapture = e => intents.delete(e.pointerId)
+canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+  if (!intents.has(e.pointerId)) return
+  if (guard.consume(intents)) guard.cancelTouch()
+  else intents.delete(e.pointerId)
+  syncGuard()
+}
 canvas.oncontextmenu = (e) => e.preventDefault()
 $('#sound').onclick = () => {
   store.muted = !store.muted
@@ -654,9 +686,13 @@ $('#note').onclick = () => {
 $('#guard').onpointerdown = (e) => {
   trigger()
   e.currentTarget.setPointerCapture(e.pointerId)
-  block(true)
+  guard.buttons.add(e.pointerId)
+  syncGuard()
 }
-$('#guard').onlostpointercapture = $('#guard').onpointerup = $('#guard').onpointercancel = () => block(false)
+$('#guard').onlostpointercapture = $('#guard').onpointerup = $('#guard').onpointercancel = (e) => {
+  guard.buttons.delete(e.pointerId)
+  syncGuard()
+}
 $('#super').onclick = () => enqueue('super', -side)
 addEventListener('keydown', (e) => {
   if (!m || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
@@ -676,7 +712,8 @@ addEventListener('keydown', (e) => {
   }
   if (k === 'KeyS') {
     trigger()
-    block(true)
+    guard.buttons.add('key')
+    syncGuard()
   }
   if (k === 'KeyF' && !intents.size && !m.dead) {
     trigger()
@@ -688,7 +725,10 @@ addEventListener('keydown', (e) => {
   }
 })
 addEventListener('keyup', (e) => {
-  if (e.code === 'KeyS') block(false)
+  if (e.code === 'KeyS') {
+    guard.buttons.delete('key')
+    syncGuard()
+  }
   if (e.code === 'KeyF' && intents.has('key')) {
     const a = intents.get('key')
     intents.delete('key')
@@ -696,13 +736,13 @@ addEventListener('keyup', (e) => {
   }
 })
 addEventListener('blur', () => {
-  intents.clear()
-  block(false)
+  resetInput()
   pending = []
 })
 document.addEventListener('visibilitychange', () => {
   last = performance.now()
   if (document.hidden) {
+    resetInput()
     theme.pause()
     if (state === 'fight' && !sheet.open) menu()
   }
@@ -714,9 +754,11 @@ function frame(now) {
   const dt = Math.min(0.052, (now - last) / 1000)
   if (dt < 0.012) return
   last = now
+  syncGuard(now)
   const holds = { '-1': 0, 1: 0 }
   const labels = []
   for (const a of intents.values()) {
+    if (guard.pair) continue
     const h = (now - a.t) * 0.001
     holds[a.side] = clamp(h / 0.65)
     if (h <= 0.22) continue
@@ -724,7 +766,7 @@ function frame(now) {
     a.began = true
     labels.push((a.side < 0 ? '左' : '右') + (h >= 0.62 ? '重拳 · 松开！' : '蓄力 ' + Math.round(h / 0.0062) + '%'))
   }
-  txt('#hold', labels.join('　'))
+  txt('#hold', blocking && !labels.length ? '格挡' : labels.join('　'))
   for (let i = 0; i < pending.length;) {
     const act = pending[i]
     if (act.kind === 'super' && ring.swings.length) break
@@ -751,6 +793,7 @@ function frame(now) {
     if (event) {
       ring.attack = m.cycle % 2 === 0 ? 1 : -1
       ring.sway = event === 'stagger' ? 0.41 : 0.15
+      if (event === 'block') guard.consume(intents)
       if (event === 'block' && m.time - guardedAt <= 0.24) {
         ring.slow = 0.68
         m.perfect = 1.6

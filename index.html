@@ -13,7 +13,7 @@
   </head>
   <body>
     <main id="game">
-      <canvas id="ring" aria-label="第一人称拳馆，点按出拳，滑动出摆拳或上勾，按住蓄力"></canvas>
+      <canvas id="ring" aria-label="第一人称拳馆，单指点按出拳，双指轻点格挡，滑动出摆拳或上勾，按住蓄力"></canvas>
       <div id="vignette"></div>
       <div id="banner"><b>下班拳馆</b><small>CLOCK OUT</small></div>
       <div id="bar">
@@ -34,12 +34,12 @@
       <div id="flash"></div>
       <div id="toast"></div>
       <div id="start">
-        <b id="tip">点按出拳　横滑摆拳　上划勾拳</b><button id="note">写下烦心事 <span>↗</span></button>
+        <b id="tip">单指直拳　双指格挡　上划勾拳</b><button id="note">写下烦心事 <span>↗</span></button>
       </div>
       <div id="hold"></div>
       <div id="ko"></div>
       <div id="buttons">
-        <button id="guard">
+        <button id="guard" aria-pressed="false">
           <svg viewBox="0 0 28 28"><path d="M14 3 4 7v7q1 7 10 11 9-4 10-11V7Z M14 8v11M9 12l5-2 5 2" /></svg
           >格挡
         </button>
@@ -48,6 +48,6 @@
       <div id="boot"><strong>下班拳馆</strong><span>拳台亮灯中…</span></div>
       <dialog id="sheet"></dialog>
     </main>
-    <script type="module" src="ring.js?v=2"></script>
+    <script type="module" src="ring.js?v=3"></script>
   </body>
 </html>
