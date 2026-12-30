@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { strikePose, elbowPose } from './strike.js'
 import { Loot } from './loot.js'
 import { marquee } from './marquee.js'
 import { Rival } from './rival.js'
@@ -10,6 +11,7 @@ const V = T.Vector3,
   sin = Math.sin,
   cos = Math.cos,
   rand = Math.random
+const upAxis = new V(0, 1, 0)
 const m4 = new T.Object3D(),
   origin = new V()
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -223,6 +225,12 @@ export class Ring {
       this.scene.add(mesh)
       return mesh
     })
+    this.sleeves = this.arms.map((fore) => {
+      const arm = new T.Mesh(new T.CylinderGeometry(1, 1.4, 1, 20), fore.material)
+      const joint = new T.Mesh(new T.SphereGeometry(1, 16, 12), fore.material)
+      this.scene.add(arm, joint)
+      return { arm, joint }
+    })
     this.traces = Array.from({ length: 6 }, () => {
       const o = new T.Mesh(
         new T.CylinderGeometry(0.004, 0.016, 1, 5),
@@ -385,7 +393,7 @@ export class Ring {
       sign.rotation.z += d * (m.kind % 2 ? -1 : 1) * (0.065 + 0.06 * m.act + (m.bonus ? 0.29 : 0))
       sign.scale.setScalar(1 + this.hurt * 0.052 + 0.018 * sin(this.t * 2))
     }
-    sign.material.opacity = m.warning ? .72 : m.bonus ? .73 : .47
+    sign.material.opacity = m.warning ? 0.72 : m.bonus ? 0.73 : 0.47
     sign.material.color.setHex(m.warning ? 0xff4141 : 0xffffff)
     this.sway = Math.max(0, this.sway - dt)
     this.hurt = Math.max(0, this.hurt - 4.4 * d)
@@ -429,43 +437,43 @@ export class Ring {
     for (const hand of this.hands) {
       const s = hand.userData.side
       guardPose(hand, this.view, tm, this.blocking, holds[s] || 0, s, this.sway)
-      const a = this.swings.find(move => move.side === s || move.kind === 'super')
+      const a = this.swings.find((move) => move.side === s || move.kind === 'super')
+      let weight = 0
       if (a) {
-        const u = clamp(a.t / a.dur),
-          v = u <= 0.4 ? Math.sin(((u / 0.4) * pi) / 2) : 0.5 + 0.5 * cos((pi * (u - 0.4)) / 0.6)
-        const hook = a.kind === 'hook',
-          up = a.kind === 'up',
-          ult = a.kind === 'super'
-        const arc = sin(v * pi)
-        const pos = new V(clamp(a.x + (ult ? s * 0.34 : 0), -1.05, 1.05), a.y - 0.11, 1.18)
-        if (!a.result) pos.add(root.position)
-        else pos.add(a.where)
-        hand.position.lerp(pos, v)
-        hand.position.x += s * arc * (hook ? 0.74 : 0.09)
-        hand.position.y += arc * (up ? -0.47 : hook ? 0.53 : 0.08)
-        hand.rotation.x -= v * (up ? 0.15 : hook ? 0.98 : 1.04)
-        hand.rotation.z += s * v * (hook ? 1.42 : up ? -0.06 : 0.51)
-        hand.rotation.y += s * v * (hook ? 1.66 : 0.48)
-        hand.scale.lerp(new V(1, 1, 1).multiplyScalar(ult ? 1.17 : 1.01), v)
-        if (!reduce && u < 0.57) {
-          for (let n = 0; n < 3; n++) {
-            const line = this.traces[n + (s === 1 ? 3 : 0)]
-            line.visible = true
-            const front = hand.position.clone().add(new V(s * (0.35 + 0.045 * n), -0.12 + 0.13 * n, 0.06))
-            const delta = new V(s * (hook ? 0.57 : 0.31), up ? -0.91 : -0.29, 0.85 + 0.19 * n).multiplyScalar(
-              v,
-            )
-            line.position.copy(front).addScaledVector(delta, 0.5)
-            line.scale.y = delta.length()
-            line.quaternion.setFromUnitVectors(new V(0, 1, 0), delta.normalize().negate())
-            line.material.color.setHex(n === 1 ? 0xffeebc : gloves[m.g].fx)
-            line.material.opacity = 0.66 * sin((u / 0.57) * pi)
+        const u = clamp(a.t / a.dur)
+        weight = strikePose(hand, a, a.result ? a.where : root.position, u)
+        if (!reduce && u < 0.575) {
+          const prev = hand.userData.previous
+          const delta = prev?.clone().sub(hand.position)
+          if (delta && delta.length() > 0.045) {
+            delta.setLength(Math.min(0.88, delta.length() * 2.3))
+            for (let n = 0; n < 3; n++) {
+              const line = this.traces[n + (s === 1 ? 3 : 0)]
+              line.visible = true
+              line.position.copy(hand.position).addScaledVector(delta, 0.65)
+              line.position.x += s * (0.26 + 0.042 * n) * hand.scale.x
+              line.position.y += 0.13 * (n - 1)
+              line.scale.y = delta.length()
+              line.quaternion.setFromUnitVectors(upAxis, delta.clone().normalize().negate())
+              line.material.color.setHex(n === 1 ? 0xffeebc : gloves[m.g].fx)
+              line.material.opacity = 0.62 * sin((u / 0.575) * pi)
+            }
           }
         }
       }
+      hand.userData.previous ??= new V()
+      hand.userData.previous.copy(hand.position)
       const fore = this.arms[s === 1 ? 1 : 0]
       const wrist = hand.localToWorld(new V(0, -0.82, 0.17))
-      const elbow = new V(s * Math.min(1.24, this.view.w * 0.25), -1.85, 5.25)
+      const elbow = elbowPose(hand, this.view, a, weight, wrist)
+      const { arm, joint } = this.sleeves[s === 1 ? 1 : 0]
+      const shoulder = new V(s * 0.93, -1.82, 5.53)
+      const width = 0.348 * hand.scale.x
+      arm.position.addVectors(elbow, shoulder).multiplyScalar(0.5)
+      arm.scale.set(width, elbow.distanceTo(shoulder), width)
+      arm.quaternion.setFromUnitVectors(upAxis, elbow.clone().sub(shoulder).normalize())
+      joint.position.copy(elbow)
+      joint.scale.setScalar(width)
       fore.position.addVectors(wrist, elbow).multiplyScalar(0.5)
       fore.scale.set(0.239 * hand.scale.x, wrist.distanceTo(elbow), 0.239 * hand.scale.x)
       fore.quaternion.setFromUnitVectors(new V(0, 1, 0), wrist.sub(elbow).normalize())
@@ -486,8 +494,42 @@ export class Ring {
     this.loot.draw(this.renderer, m)
     return speed
   }
+  samples() {
+    if (this.kit) return this.kit
+    const scene = new T.Scene()
+    scene.background = new T.Color(0x141d32)
+    const camera = new T.OrthographicCamera(-0.91, 0.91, 0.91, -0.91, 0.01, 12)
+    camera.position.z = 4
+    const light = new T.DirectionalLight(0xffeedb, 3.1)
+    light.position.set(-3, 4, 4)
+    scene.add(light, new T.HemisphereLight(0xffffff, 0xffb7bc, 1.8))
+    const size = Math.min(160, this.canvas.width, this.canvas.height)
+    const v = this.renderer.getViewport(new T.Vector4())
+    const span = size / this.renderer.getPixelRatio()
+    const img = document.createElement('canvas')
+    img.height = img.width = size
+    this.renderer.setViewport(0, 0, span, span)
+    try {
+      this.kit = gloves.map((_, index) => {
+        const mitt = glove(1, index)
+        mitt.rotation.set(-0.12, 0.46, -0.45)
+        mitt.position.y = 0.1
+        scene.add(mitt)
+        this.renderer.render(scene, camera)
+        img
+          .getContext('2d')
+          .drawImage(this.canvas, 0, this.canvas.height - size, size, size, 0, 0, size, size)
+        cleanup(mitt)
+        return img.toDataURL()
+      })
+    } finally {
+      this.renderer.setViewport(v)
+      this.renderer.render(this.scene, this.cam)
+    }
+    return this.kit
+  }
   picture() {
-    const tags = [this.tag, ...this.fx.parts.map(p => p.o)].filter(o => o?.userData.private && o.visible)
+    const tags = [this.tag, ...this.fx.parts.map((p) => p.o)].filter((o) => o?.userData.private && o.visible)
     for (const tag of tags) tag.visible = false
     this.renderer.render(this.scene, this.cam)
     const c = document.createElement('canvas')

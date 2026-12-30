@@ -26,10 +26,31 @@ export const items = {
   G: ['金工牌', '横扫加分', 'hook', '#ffda3e'],
   A: ['闹钟', '别碰！', null, '#ff3955'],
 }
+export function cue(type, m) {
+  switch (type) {
+    case 'C':
+      return [
+        '往上滑',
+        !m.endless && m.health < m.capacity
+          ? '回血 +' + Math.min(15, m.capacity - m.health)
+          : m.charge < 100
+            ? '补怒气'
+            : '加 350 分',
+      ]
+    case 'G':
+      return ['横着滑', '加 1000 分']
+    case 'P':
+      return ['横着滑', '打断来拳']
+    case 'A':
+      return ['别碰闹钟', '会扣怒气']
+  }
+}
+
 export class Overtime {
   constructor(index) {
+    this.seen = new Set()
     this.plan = patterns[index]
-    this.duration = 3.35 - Math.floor(index / 6) * 0.37
+    this.duration = this.baseDuration = 3.35 - Math.floor(index / 6) * 0.37
     this.wave = this.collected = this.doubles = 0
     this.lanes = []
   }
@@ -41,14 +62,19 @@ export class Overtime {
     const trigger = this.plan.length === 3 ? [0.8, 0.55, 0.32] : [0.72, 0.36]
     if (m.hp > m.max * trigger[this.wave]) return
     // Give both thumbs a chance to react before the next wind-up.
-    m.clock = Math.max(1.55, m.clock)
+    const demo = [...next].some((type) => !this.seen.has(type))
+    for (const type of next) this.seen.add(type)
+    this.duration = this.baseDuration + (demo ? 1.3 : 0)
+    m.clock = Math.max(demo ? 2.65 : 1.55, m.clock)
     this.wave++
     this.ready = m.time + this.duration + 0.75
-    this.lanes = [...next].map((type, i) => ({ type, side: i ? 1 : -1, start: m.time }))
+    this.lanes = [...next].map((type, i) => ({ type, side: i ? 1 : -1, start: m.time, demo }))
   }
   strike(m, o, move) {
     if (!o || o.gone || !this.lanes.includes(o) || m.over) return
-    if (o.type !== 'A' && items[o.type][2] !== move) return { tip: items[o.type][1] + '！' }
+    if (o.type !== 'A' && items[o.type][2] !== move) {
+      return { tip: '从' + items[o.type][0] + '上' + cue(o.type, m)[0] + '，' + cue(o.type, m)[1] }
+    }
     o.gone = true
     if (o.type === 'A') {
       const loss = Math.min(25, m.charge)

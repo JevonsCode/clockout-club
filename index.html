@@ -8,7 +8,7 @@
     <meta name="description" content="今天的压力，今天打飞。第一人称 3D 拳击，挑战 18 台暴走办公机器。" />
     <meta property="og:image" content="https://jevonscode.github.io/clockout-club/art/cover.jpg" />
     <link rel="icon" href="art/icon.svg" />
-    <link rel="stylesheet" href="ring.css?v=af63b5c" />
+    <link rel="stylesheet" href="ring.css?v=mitt-12" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="art/font/grain-sans.woff2" />
   </head>
   <body>
@@ -21,6 +21,7 @@
         <i><u></u></i>
       </div>
       <nav>
+        <button id="expand" aria-label="进入全屏" title="进入全屏"></button>
         <button id="sound" aria-label="开关音效"></button
         ><button id="menu" aria-label="拳馆菜单">
           <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h13M4 18h16" /></svg>
@@ -35,7 +36,9 @@
       <div id="flash"></div>
       <div id="toast"></div>
       <div id="start">
-        <b id="tip">单指直拳　双指格挡　上划勾拳</b><button id="note">写下烦心事 <span>↗</span></button>
+        <b id="tip">点按直拳 · 双指格挡 · 上划勾拳</b>
+        <div id="ticketBar"><button id="note">写下烦心事 <span>↗</span></button>
+        <button id="invite" aria-label="分享挑战"><svg viewBox="0 0 24 24"><path d="M8 11 16 6M8 13l8 5"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></svg>分享</button></div>
       </div>
       <div id="hold"></div>
       <div id="ko"></div>
@@ -52,6 +55,6 @@
       <div id="boot"><strong>下班拳馆</strong><span>拳台亮灯中…</span></div>
       <dialog id="sheet"></dialog>
     </main>
-    <script type="module" src="ring.js?v=af63b5c"></script>
+    <script type="module" src="ring.js?v=mitt-12"></script>
   </body>
 </html>

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ink, haze } from './workshop.js'
-import { items } from './overtime.js'
+import { items, cue } from './overtime.js'
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 function model(type) {
@@ -110,18 +110,24 @@ export class Loot {
       label.className = 'loot'
       label.dataset.type = o.type
       label.style.color = items[o.type][3]
-      label.textContent = { P: '↔ 退回', C: '↑ 回血', G: '↔ 加分', A: '别碰！' }[o.type]
+      label.innerHTML = '<span></span><small></small><i aria-hidden="true"></i>'
       this.pool.set(key, { mesh, glow, label })
     }
     const entry = this.pool.get(key)
-    if (o.type === 'C') entry.label.textContent = this.endless ? '↑ 蓄怒' : '↑ 回血'
+    entry.label.classList.toggle('demo', o.demo)
     this.active.set(o, entry)
     this.scene.add(entry.mesh, entry.glow)
     document.querySelector('#game').append(entry.label)
   }
   pick(x, y) {
-    for (const [o, { mesh }] of this.active) {
-      if (!o.gone && Math.hypot(x - mesh.position.x, y + mesh.position.y) < this.size * 0.82) return o
+    for (const [o, { mesh, label }] of this.active) {
+      if (o.gone) continue
+      const box = label.getBoundingClientRect()
+      if (
+        (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) ||
+        Math.hypot(x - mesh.position.x, y + mesh.position.y) < this.size * 0.82
+      )
+        return o
     }
   }
   draw(renderer, m) {
@@ -129,7 +135,6 @@ export class Loot {
       if (this.active.size) this.clear()
       return
     }
-    this.endless = m.endless
     const w = innerWidth,
       h = innerHeight,
       size = (this.size = Math.max(49, Math.min(95, w * 0.17, h * 0.14)))
@@ -163,8 +168,13 @@ export class Loot {
       if (o.gone) continue
       if (!this.active.has(o)) this.add(o)
       const { mesh, label, glow } = this.active.get(o)
+      const [gesture, result] = cue(o.type, m)
+      if (label.children[0].textContent !== gesture) label.children[0].textContent = gesture
+      if (label.children[1].textContent !== result) label.children[1].textContent = result
+      label.style.setProperty('--reach', size * 0.54 + 'px')
+      label.style.setProperty('--travel', -o.side * size * 0.85 + 'px')
       const t = (m.time - o.start) / m.extra.duration
-      const arc = reduce ? 1 : Math.min(1, t * 6)
+      const arc = reduce ? 1 : Math.min(1, (m.time - o.start) * 2.7)
       const x = w * 0.5 + o.side * Math.min(w * 0.37, h * 0.49) * (0.67 + 0.33 * arc)
       const y =
         h *

@@ -1,3 +1,4 @@
+import { duration, contact } from './strike.js'
 import { jobs, ticket, take, jobFor } from './jobs.js'
 import { moves } from './trials.js'
 import { Guard } from './guard.js'
@@ -70,6 +71,8 @@ let ring,
   prev = '',
   picture,
   finishImage,
+  shareFile,
+  shareHeading,
   link,
   title,
   toastTimer,
@@ -122,6 +125,10 @@ function close() {
     else take(store, m.choice)
     save()
   }
+  if (view === 'share' && prev === 'menu') {
+    menu()
+    return
+  }
   if (view === 'share' && prev === 'result') {
     endScreen()
     return
@@ -151,7 +158,9 @@ function start(i, infinite = false, count = 0) {
   pending = []
   resetInput()
   side = -1
+  const seenItems = m?.extra.seen
   m = new Match(i, store.glove, wave, infinite, count ? m.health : 3)
+  if (seenItems) m.extra.seen = seenItems
   if (!infinite) store.stage = i
   title = lineup[m.i][0]
   const chosen = ticket(store)
@@ -177,7 +186,7 @@ function start(i, infinite = false, count = 0) {
       : target && i === Number(qs.get('round')) - 1
         ? '好友挑战 · 超过 ' + target + ' 分'
         : !i
-          ? '单指直拳　双指格挡　上划勾拳'
+          ? '点按直拳 · 双指格挡 · 上划勾拳'
           : lineup[m.i][2],
   )
   $('#float').replaceChildren()
@@ -231,6 +240,7 @@ function writeNote() {
     '<p>写在它胸前，几拳就打飞。最多八个字，只存在这台设备上。分享海报不会带上你写的内容。</p><input id="memo" maxlength="8" placeholder="' +
       draft.line +
       '">' +
+      row(b('mode', full() ? '退出全屏' : '进入全屏'), b('mute', store.muted ? '打开声音' : '关闭声音')) +
       row(b('noteEdit', '选职业'), b('clear', '重写'), b('saveNote', '贴上去', 'primary')),
   )
   $('#memo').value = store.memo
@@ -283,6 +293,7 @@ function menu() {
   )
 }
 function closet() {
+  const samples = ring.samples()
   open(
     'closet',
     '更衣室',
@@ -293,9 +304,9 @@ function closet() {
             '<div class="row">' +
             b(
               'glove' + i,
-              '<span style="display:inline-block;background:#' +
-                c.toString(16).padStart(6, '0') +
-                ';width:18px;height:18px;border-radius:6px"></span>' +
+              '<img class="kit" alt="" src="' +
+                samples[i] +
+                '">' +
                 name +
                 ' <small>' +
                 (cost > total() ? '击破 ' + cost + ' 种对手解锁' : desc) +
@@ -400,7 +411,7 @@ function endScreen() {
                 : '试试 ' + m.task[0]) +
       '</small>' +
       (failed
-        ? row(b('retry', marathon ? '再开一局' : '满血再战', 'primary'))
+        ? row(b('share', '邀请朋友'), b('retry', marathon ? '再开一局' : '满血再战', 'primary'))
         : row(
             b('retry', '再打一次'),
             b('share', '分享战报'),
@@ -409,33 +420,94 @@ function endScreen() {
       row(b('back', '拳馆菜单'), b('closet', '换拳套')),
   )
 }
+const full = () => !!(document.fullscreenElement || document.webkitFullscreenElement)
+function showMode() {
+  const active = full(),
+    title = active ? '退出全屏' : '进入全屏'
+  const btn = $('#expand')
+  btn.innerHTML =
+    '<svg viewBox="0 0 24 24"><path d="' +
+    (active ? 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6' : 'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6') +
+    '"/></svg>'
+  btn.title = title
+  btn.setAttribute('aria-label', title)
+  btn.setAttribute('aria-pressed', String(active))
+  if ($('#mode')) txt('#mode', title)
+  resetInput()
+  requestAnimationFrame(() => ring?.resize())
+}
+async function toggleScreen() {
+  const root = document.documentElement
+  const method = full()
+    ? document.exitFullscreen || document.webkitExitFullscreen
+    : root.requestFullscreen || root.webkitRequestFullscreen
+  try {
+    if (!method) throw new Error('unsupported')
+    await method.call(full() ? document : root)
+    showMode()
+  } catch {
+    const tip = '当前浏览器不支持全屏，可用系统浏览器打开或添加到主屏幕。'
+    if (sheet.open) {
+      if (!$('#modeHint'))
+        sheet
+          .querySelector('#mode')
+          .parentNode.insertAdjacentHTML('afterend', '<p id="modeHint">' + tip + '</p>')
+    } else toast('请用系统浏览器打开或添加到主屏幕', 3200)
+  }
+}
+$('#expand').onclick = toggleScreen
+document.addEventListener('fullscreenchange', showMode)
+document.addEventListener('webkitfullscreenchange', showMode)
+$('#invite').onclick = () => {
+  trigger()
+  share()
+}
+
 function share() {
   const final = state === 'end' && !m.lost
-  prev = view
+  prev = sheet.open ? view : ''
   link = url + '?round=' + (m.i + 1) + (final ? '&score=' + m.points : '')
-  if (final)
-    finishImage = poster({
-      picture,
-      title,
-      index: m.i,
-      points: m.points,
-      best: m.best,
-      counters: m.counters,
-      grade: rating(m.grade),
-      url: link,
-    }).toDataURL()
+  shareHeading = '下班拳馆 · ' + title + (final ? '，能超过我的 ' + m.points + ' 分吗？' : '，来打一场！')
+  const card = poster({
+    picture,
+    title,
+    index: m.i,
+    points: m.points,
+    best: m.best,
+    counters: m.counters,
+    grade: final ? rating(m.grade) : null,
+    url: link,
+    challenge: m.trial.name,
+  })
+  finishImage = card.toDataURL('image/png')
+  shareFile = null
+  try {
+    const bytes = Uint8Array.from(atob(finishImage.split(',')[1]), (c) => c.charCodeAt(0))
+    const file = new File([bytes], '下班拳馆-' + stage(m.i) + '.png', { type: 'image/png' })
+    if (navigator.share && navigator.canShare?.({ files: [file] })) shareFile = file
+  } catch {}
   open(
     'share',
-    final ? '战报出炉' : '约一场拳',
-    (final
-      ? '<img id="poster" src="' + finishImage + '" alt="下班拳馆个人战报">'
-      : '<p>把「' + title + '」这一场分享给朋友，个人便签不会发出去。</p>') +
-      row(
-        b('copy', '复制链接', 'primary'),
-        final ? b('download', '存海报') : '',
-        navigator.share ? b('native', '系统分享') : '',
-      ),
+    final ? '晒出战报' : '邀请朋友上擂台',
+    '<img id="poster" alt="附带挑战二维码的' +
+      (final ? '战报' : '邀请卡') +
+      '">' +
+      '<p id="shareHint">扫码直达第 ' +
+      (m.i + 1) +
+      ' 关' +
+      (final ? '，挑战你的 ' + m.points + ' 分' : '') +
+      '。图片不含个人便签。</p>' +
+      row(b('pictureShare', shareFile ? '分享图片' : '保存图片', 'primary'), b('copy', '复制链接')) +
+      (navigator.share ? row(b('native', '分享链接'), shareFile ? b('download', '保存图片') : '') : ''),
   )
+  $('#poster').src = finishImage
+}
+function savePicture() {
+  const a = document.createElement('a')
+  a.href = finishImage
+  a.download = '下班拳馆-' + stage(m.i) + '.png'
+  a.click()
+  txt('#shareHint', '若未开始下载，可长按图片保存。')
 }
 sheet.addEventListener('cancel', (e) => {
   e.preventDefault()
@@ -491,11 +563,17 @@ sheet.addEventListener('click', async (e) => {
     save()
     close()
   } else if (id === 'share') share()
-  else if (id === 'download') {
-    const a = document.createElement('a')
-    a.href = finishImage
-    a.download = '下班拳馆-' + stage(m.i) + '.png'
-    a.click()
+  else if (id === 'mode') toggleScreen()
+  else if (id === 'mute') {
+    $('#sound').click()
+    el.textContent = store.muted ? '打开声音' : '关闭声音'
+  } else if (id === 'download' || (id === 'pictureShare' && !shareFile)) savePicture()
+  else if (id === 'pictureShare') {
+    try {
+      await navigator.share({ files: [shareFile], title: shareHeading })
+    } catch (e) {
+      if (e.name !== 'AbortError') txt('#shareHint', '当前应用无法接收图片，可以先保存图片再发送。')
+    }
   } else if (id === 'copy') {
     try {
       await navigator.clipboard.writeText(link)
@@ -509,7 +587,7 @@ sheet.addEventListener('click', async (e) => {
     try {
       await navigator.share({
         title: '下班拳馆',
-        text: '来打一场「' + title + '」' + (state === 'end' ? '，能超过我的 ' + m.points + ' 分吗？' : '！'),
+        text: shareHeading,
         url: link,
       })
     } catch (e) {
@@ -635,6 +713,10 @@ function connect(a) {
     a.aim = Math.abs(dx) > 1.15 ? 0 : 1 - 0.21 * Math.abs(dx)
   }
   const pickup = m.extra.strike(m, a.item, a.kind)
+  if (a.item && !pickup) {
+    a.result = { expired: true }
+    return
+  }
   if (pickup) {
     a.result = pickup
     toast(pickup.tip, 1150)
@@ -725,7 +807,7 @@ function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1, item = null) {
     y,
     hold,
     aim,
-    dur: { jab: 0.226, hook: 0.28, up: 0.298, heavy: 0.357, super: 0.44 }[kind] * (m.g === 1 ? 0.9 : 1),
+    dur: duration[kind] * (m.g === 1 ? 0.9 : 1),
     t: 0,
   })
 }
@@ -757,7 +839,7 @@ canvas.onpointerdown = (e) => {
           : -side,
   }
   intents.set(e.pointerId, hand)
-  guard.touch(other, hand)
+  guard.touch(other, hand, innerWidth)
   syncGuard(hand.t)
 }
 function trackMotion(e) {
@@ -776,6 +858,7 @@ canvas.onpointerup = (e) => {
   syncGuard(e.timeStamp)
   if (guard.consume(intents)) return
   intents.delete(e.pointerId)
+  guard.punched(e.timeStamp)
   const dx = e.clientX - a.x,
     dy = e.clientY - a.y,
     h = (e.timeStamp - a.t) / 1000
@@ -784,7 +867,7 @@ canvas.onpointerup = (e) => {
     sidestep(a.x < innerWidth / 2 ? -1 : 1)
     return
   }
-  if (a.item && !a.item.gone && (kind === 'hook' || kind === 'up' || a.item.type === 'A')) {
+  if (a.item && !a.item.gone) {
     enqueue(kind, a.side, clamp(a.pt.x, -1.26, 1.26), clamp(a.pt.y, -0.95, 1.05), h, 1, a.item)
     return
   }
@@ -941,7 +1024,11 @@ function frame(now) {
   if (ring.hitstop <= 0) {
     for (const a of ring.swings) {
       a.t += dt
-      if (!a.result && !m.over && a.t >= a.dur * 0.4) connect(a)
+      const at = a.dur * contact[a.kind]
+      if (!a.result && !m.over && a.t >= at) {
+        a.t = at
+        connect(a)
+      }
     }
     if (ring.swings.length)
       ring.swings = ring.swings.filter(
@@ -1004,6 +1091,7 @@ async function init() {
   try {
     ring = new Ring(canvas)
     sound()
+    showMode()
     await document.fonts.load('900 20px "Grain Sans"')
     const round = Number(qs.get('round'))
     start(Number.isInteger(round) && round > 0 && round < 19 ? round - 1 : clamp(store.stage, 0, 17))

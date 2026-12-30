@@ -10,7 +10,8 @@ const numeral = (n) => Math.max(0, Math.trunc(Number(n) || 0)).toLocaleString('e
 const tau = Math.PI * 2
 
 // Never read the WebGL back buffer here. The supplied frame was captured at impact.
-export function poster({ picture, title, index, points, best, counters, grade, url }) {
+export function poster({ picture, title, index, points, best, counters, grade, url, challenge }) {
+  const invite = !grade
   const card = document.createElement('canvas')
   const W = (card.width = 1080),
     H = (card.height = 1440)
@@ -137,7 +138,7 @@ export function poster({ picture, title, index, points, best, counters, grade, u
   text('CLOCK', 553, 72, 42, fire, 175, heavy, 0.19, false, 1)
   text('OUT', 549, 112, 46, fire, 156, heavy, 0.19, false, 1)
   stripes(670, 80, 3, 8, 30, 6, fire)
-  text('拳赛战报', 789, 88, 45, mint, 227, sans, 0.12)
+  text(invite ? '擂台邀请' : '拳赛战报', 789, 88, 45, mint, 227, sans, 0.12)
   stripes(803, 100, 14, 10, 7, 5, '#207479')
 
   const round = String(index + 1).padStart(2, '0')
@@ -178,31 +179,44 @@ export function poster({ picture, title, index, points, best, counters, grade, u
   seal(143, ink)
   seal(136, hero)
   seal(134, ink)
-  text('R A N K', -2, -77, 28, hero, 162, heavy, 0.1, true, 1)
-  const metal = grad(0, -126, 0, 5, gold ? '#ffffb6' : cream, gold ? '#ffba26' : hero, gold ? fire : hero)
-  text(grade, -3, 71, 178, hero, 165, heavy, 0.14, true, 6)
-  text(grade, -7, 64, 178, metal, 165, heavy, 0.14, true, 3)
-  const stars = gold ? 3 : grade === 'A' ? 2 : 1
-  for (let i = 0; i < stars; i++) star(40 * (i - (stars - 1) / 2), 99, 15, gold ? '#ffc349' : hero)
+  if (invite) {
+    text('ROUND', 0, -55, 33, cream, 164, heavy, 0.1, true)
+    text(round, -4, 75, 152, mint, 185, heavy, 0.1, true, 4)
+  } else {
+    text('R A N K', -2, -77, 28, hero, 162, heavy, 0.1, true, 1)
+    const metal = grad(0, -126, 0, 5, gold ? '#ffffb6' : cream, gold ? '#ffba26' : hero, gold ? fire : hero)
+    text(grade, -3, 71, 178, hero, 165, heavy, 0.14, true, 6)
+    text(grade, -7, 64, 178, metal, 165, heavy, 0.14, true, 3)
+    const stars = gold ? 3 : grade === 'A' ? 2 : 1
+    for (let i = 0; i < stars; i++) star(40 * (i - (stars - 1) / 2), 99, 15, gold ? '#ffc349' : hero)
+  }
   g.restore()
 
-  // Scoreboard.
-  text('本场得分', 62, 1016, 38, cream, 195, sans, 0.08)
-  line('#36424f', 2, 251, 1002, 666, 1002)
-  stripes(632, 993, 3, 9, 18, 6, mint)
-  const score = numeral(points)
-  const orange = grad(0, -135, 0, 18, '#ffb542', '#ff8629', '#ff5617')
-  text(score, 52, 1181, 176, '#722313', 583, heavy, 0.15, false, 5)
-  text(score, 49, 1174, 176, orange, 583, heavy, 0.15, false, 4)
-  line('#36424f', 2, 63, 1229, 666, 1229)
-  function metric(x, value, zh, en) {
-    text(numeral(value), x, 1331, 91, mint, 112, heavy, 0.12, false, 2)
-    text(zh, x + 130, 1297, 32, cream, 134, sans)
-    text(en, x + 130, 1331, 23, '#93a7b5', 137, heavy)
+  if (invite) {
+    text('本场挑战', 62, 1016, 38, mint, 195, sans, 0.08)
+    stripes(287, 984, 6, 12, 32, 8, mint)
+    text(challenge, 53, 1163, 103, fire, 595, sans, 0.13, false, 2)
+    line('#36424f', 2, 63, 1229, 666, 1229)
+    text('双指格挡，双拳一起上！', 60, 1324, 50, cream, 594, sans, 0.075)
+  } else {
+    // Scoreboard.
+    text('本场得分', 62, 1016, 38, cream, 195, sans, 0.08)
+    line('#36424f', 2, 251, 1002, 666, 1002)
+    stripes(632, 993, 3, 9, 18, 6, mint)
+    const score = numeral(points)
+    const orange = grad(0, -135, 0, 18, '#ffb542', '#ff8629', '#ff5617')
+    text(score, 52, 1181, 176, '#722313', 583, heavy, 0.15, false, 5)
+    text(score, 49, 1174, 176, orange, 583, heavy, 0.15, false, 4)
+    line('#36424f', 2, 63, 1229, 666, 1229)
+    function metric(x, value, zh, en) {
+      text(numeral(value), x, 1331, 91, mint, 112, heavy, 0.12, false, 2)
+      text(zh, x + 130, 1297, 32, cream, 134, sans)
+      text(en, x + 130, 1331, 23, '#93a7b5', 137, heavy)
+    }
+    metric(60, best, '最高连击', 'COMBO')
+    metric(383, counters, '成功反击', 'COUNTER')
+    line('#36424f', 3, 357, 1265, 357, 1334)
   }
-  metric(60, best, '最高连击', 'COMBO')
-  metric(383, counters, '成功反击', 'COUNTER')
-  line('#36424f', 3, 357, 1265, 357, 1334)
   line('#3f4953', 2, 62, 1385, 638, 1385)
   stripes(637, 1374, 23, 11, 22, 6, fire)
   poly(fire, 0, 1374, 61, 1374, 50, 1396, 0, 1396)
