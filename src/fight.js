@@ -1,3 +1,5 @@
+import { Overtime } from './overtime.js'
+import { trials, advance, moves } from './trials.js'
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const stages = ['楼顶夜班', '熔断车间', '云端董事会']
 export const palette = [
@@ -42,8 +44,16 @@ export function gesture(dx, dy, hold, span) {
   return 'jab'
 }
 export class Match {
-  constructor(i, glove = 0, wave = 0) {
+  constructor(i, glove = 0, wave = 0, endless = false, remaining = 3) {
+    this.endless = endless
+    this.capacity = endless ? 3 : 100
+    this.health = endless ? remaining : this.capacity
+    this.damage = endless ? 1 : i < 2 ? 14 : 18 + Math.floor(i / 6) * 4 + (i % 6 === 5 ? 3 : 0)
+    this.taken = 0
     this.i = i
+    this.trial = trials[i]
+    this.extra = new Overtime(i)
+    this.progress = 0
     this.g = glove
     this.wave = wave
     this.act = Math.floor(i / 6)
@@ -75,6 +85,12 @@ export class Match {
     this.running = false
     this.seen = new Set()
   }
+  get lost() {
+    return this.health === 0
+  }
+  get over() {
+    return this.dead || this.lost
+  }
   get warning() {
     return this.clock > 0 ? 0 : clamp(-this.clock / this.window)
   }
@@ -85,15 +101,10 @@ export class Match {
     return this.i >= 4 && this.clock > 0.32 && this.clock < 1.37 + this.act * 0.13 && this.stun <= 0
   }
   get task() {
-    if (this.i === 0) return ['三种拳法，打出下班拳', this.seen.size >= 3 && this.supers > 0]
-    if (this.kind === 1) return ['左右摆拳连打 ' + (2 + this.act) + ' 组', this.pairs >= 2 + this.act]
-    if (this.i === 8) return ['连续反击两次', this.reversals >= 2]
-    if (this.kind === 2) return ['抓准反击 ' + (1 + this.act) + ' 次', this.counters >= 1 + this.act]
-    if (this.kind === 3) return ['闪避后反击', this.dodges > 0 && this.counters > 0]
-    if (this.kind === 4) return ['破防 ' + (2 + this.act) + ' 次', this.breaks >= 2 + this.act]
-    if (this.kind === 5)
-      return ['无挥空并反击 ' + (1 + this.act) + ' 次', !this.misses && this.counters >= 1 + this.act]
-    return ['五种拳法都命中', this.seen.size >= 5]
+    return [
+      this.trial.steps.map((step) => moves[step]).join(' → '),
+      this.progress === this.trial.steps.length,
+    ]
   }
   get grade() {
     return 1 + Number(this.best >= 6 + this.act * 3) + Number(this.task[1])
@@ -120,13 +131,14 @@ export class Match {
     }
   }
   tick(dt, blocking, dodging = false) {
-    if (!this.running || this.dead) return ''
+    if (!this.running || this.over) return ''
     this.time += dt
+    this.extra.tick(this)
     this.stun -= dt
     this.perfect -= dt
     this.offBalance -= dt
     if (this.time - this.last > this.comboLife) this.streak = 0
-    if (this.stun > 0 || this.i < 2) return ''
+    if (this.stun > 0) return ''
     this.clock -= dt
     if (this.warning < 1) return ''
     this.resetAttack()
@@ -135,6 +147,7 @@ export class Match {
       this.perfect = 1.18
       this.stun = 0.76
       this.charge = Math.min(100, this.charge + 28)
+      advance(this, 'dodge')
       return 'dodge'
     }
     if (blocking) {
@@ -142,14 +155,17 @@ export class Match {
       this.perfect = 1
       this.stun = 0.54
       this.charge = Math.min(100, this.charge + 18)
+      advance(this, 'block')
       return 'block'
     }
     this.streak = this.braces = 0
     this.charge = Math.max(0, this.charge - 8)
+    this.taken++
+    this.health = Math.max(0, this.health - this.damage)
     return 'stagger'
   }
   punch(kind, side, aim = 1, hold = 0) {
-    if (this.dead || (kind === 'super' && this.charge < 100)) return
+    if (this.over || (kind === 'super' && this.charge < 100)) return
     this.begin()
     if (aim <= 0 && kind !== 'super') {
       this.misses++
@@ -158,7 +174,12 @@ export class Match {
     }
     const ult = kind === 'super',
       hard = kind === 'heavy',
-      counter = this.warning >= 0.52 || this.perfect > 0
+      defended = this.perfect > 0,
+      predictable = this.i >= 2 && kind === 'jab' && this.lastKind === kind && this.repeat >= 2,
+      counter = defended || (this.warning >= 0.52 && !predictable)
+    // Only the first connecting punch after actual defense restores health.
+    const heal = defended && !this.endless ? Math.min(8, this.capacity - this.health) : 0
+    this.health += heal
     const guard = this.guarding,
       crush = guard && (hard || kind === 'up' || ult),
       deflect = guard && !crush && !counter
@@ -265,9 +286,11 @@ export class Match {
           100,
         )
     if (ult) this.supers++
+    advance(this, { side, kind, counter, crush, deflect, ult })
     if (this.dead) this.points += 1000 * this.grade
     return {
       dmg,
+      heal,
       counter,
       crush,
       deflect,

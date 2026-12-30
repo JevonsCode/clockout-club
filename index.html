@@ -8,7 +8,7 @@
     <meta name="description" content="今天的压力，今天打飞。第一人称 3D 拳击，挑战 18 台暴走办公机器。" />
     <meta property="og:image" content="https://jevonscode.github.io/clockout-club/art/cover.jpg" />
     <link rel="icon" href="art/icon.svg" />
-    <link rel="stylesheet" href="ring.css?v=1" />
+    <link rel="stylesheet" href="ring.css?v=4" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="art/font/grain-sans.woff2" />
   </head>
   <body>
@@ -28,6 +28,7 @@
       </nav>
       <div id="score"><small>得分</small><b>0</b></div>
       <div id="combo"></div>
+      <div id="trial"><b></b><span></span><i></i></div>
       <div id="warning"></div>
       <div id="armor"></div>
       <div id="float"></div>
@@ -38,6 +39,9 @@
       </div>
       <div id="hold"></div>
       <div id="ko"></div>
+      <div id="vital" role="meter" aria-label="我的血量" aria-valuemin="0">
+        <strong>♥ 我</strong><i><u></u></i><b></b>
+      </div>
       <div id="buttons">
         <button id="guard" aria-pressed="false">
           <svg viewBox="0 0 28 28"><path d="M14 3 4 7v7q1 7 10 11 9-4 10-11V7Z M14 8v11M9 12l5-2 5 2" /></svg
@@ -48,6 +52,6 @@
       <div id="boot"><strong>下班拳馆</strong><span>拳台亮灯中…</span></div>
       <dialog id="sheet"></dialog>
     </main>
-    <script type="module" src="ring.js?v=3"></script>
+    <script type="module" src="ring.js?v=4"></script>
   </body>
 </html>

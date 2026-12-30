@@ -1,3 +1,5 @@
+import { jobs, ticket, take, jobFor } from './jobs.js'
+import { moves } from './trials.js'
 import { Guard } from './guard.js'
 import { Ring } from './ring.js'
 import { Impact } from './impact.js'
@@ -16,13 +18,11 @@ const game = $('#game'),
 const theme = new Audio('art/overtime.mp3')
 theme.loop = true
 theme.volume = 0.19
-let lives = 3,
-  failed = false,
-  dodgeTime = 0,
+let dodgeTime = 0,
   dodgeSide = 1,
   lastDodge = -10
 function sidestep(s) {
-  if (!m || m.dead || sheet.open || (m.time - lastDodge < 0.69 && m.running)) return
+  if (!m || m.over || sheet.open || (m.time - lastDodge < 0.69 && m.running)) return
   trigger()
   lastDodge = m.time
   dodgeTime = 0.44
@@ -40,6 +40,9 @@ const def = {
   best: Array(18).fill(0),
   endless: 0,
   memo: '',
+  memoOn: true,
+  job: null,
+  cursors: {},
 }
 let store = def
 try {
@@ -103,6 +106,7 @@ const b = (id, label, style = '', attrs = '') =>
   '<button id="' + id + '" class="' + style + '" ' + attrs + '>' + label + '</button>'
 const row = (...els) => '<div class="row">' + els.join('') + '</div>'
 function open(name, heading, content) {
+  sheet.dataset.view = name
   view = name
   resetInput()
   pending = []
@@ -113,6 +117,11 @@ function open(name, heading, content) {
   sheet.scrollTop = 0
 }
 function close() {
+  if ((view === 'jobs' || view === 'memo') && !store.job) {
+    if (store.memo) store.job = m.choice.job.id
+    else take(store, m.choice)
+    save()
+  }
   if (view === 'share' && prev === 'result') {
     endScreen()
     return
@@ -132,10 +141,8 @@ function close() {
 function start(i, infinite = false, count = 0) {
   if (sheet.open) sheet.close()
   if (!infinite || !count) series = 0
-  if (!count) lives = 3
   dodgeTime = 0
   lastDodge = -10
-  failed = false
   marathon = infinite
   wave = count
   view = ''
@@ -144,16 +151,19 @@ function start(i, infinite = false, count = 0) {
   pending = []
   resetInput()
   side = -1
-  m = new Match(i, store.glove, wave)
-  if (!infinite) {
-    store.stage = i
-    save()
-  }
+  m = new Match(i, store.glove, wave, infinite, count ? m.health : 3)
+  if (!infinite) store.stage = i
   title = lineup[m.i][0]
-  ring.set(m, store.memo || lineup[m.i][1])
+  const chosen = ticket(store)
+  if ((store.job || ring.rival) && !(store.memo && store.memoOn)) take(store, chosen)
+  save()
+  applyTicket(chosen, true)
+  game.style.setProperty('--accent', m.trial.color)
+  game.classList.remove('bonus')
   picture = ring.picture()
   counterHint = false
   flash = 0
+  $('#flash').style.opacity = 0
   delay = 0
   txt('#enemy', title)
   txt('#round', infinite ? '∞ ' + (count + 1) : 'R ' + stage(i))
@@ -176,17 +186,52 @@ function start(i, infinite = false, count = 0) {
   if (infinite && count) {
     state = 'fight'
     m.begin()
+    hud()
   }
   last = performance.now()
 }
+let draft
+function applyTicket(choice, init = false) {
+  const written = store.memoOn && store.memo
+  m.line = written || choice.line
+  m.choice = choice
+  m.reply = written ? '烦心事已打飞' : choice.job.reply
+  txt('#note', (written ? '手写' : choice.job.name) + ' · ' + m.line + ' ↗')
+  if (init) ring.set(m, m.line)
+  else ring.label(m.line)
+}
+function preview() {
+  for (const button of sheet.querySelectorAll('[data-job]')) {
+    button.setAttribute('aria-pressed', button.dataset.job === draft.job.id)
+  }
+  txt('#quote', draft.line)
+  txt('#retort', '打飞它  /  ' + draft.job.reply)
+}
 function note() {
+  draft = m.choice
+  open(
+    'jobs',
+    '今天干哪行？',
+    '<div class="stamp">下班拳馆　/　CLOCK OUT</div>' +
+      '<div class="slip"><div><strong id="quote" aria-live="polite"></strong><span id="retort"></span></div>' +
+      b('reroll', '换一句') +
+      '</div>' +
+      '<div class="jobs">' +
+      jobs.map((j) => b('job-' + j.id, j.name, '', 'data-job="' + j.id + '"')).join('') +
+      '</div>' +
+      '<p>每场换一句，职业和便签只存在本机。</p>' +
+      row(b('write', store.memo ? '用手写便签' : '自己写'), b('pick', '贴上开打', 'primary')),
+  )
+  preview()
+}
+function writeNote() {
   open(
     'memo',
     '今天想打飞什么？',
     '<p>写在它胸前，几拳就打飞。最多八个字，只存在这台设备上。分享海报不会带上你写的内容。</p><input id="memo" maxlength="8" placeholder="' +
-      lineup[m.i][1] +
+      draft.line +
       '">' +
-      row(b('clear', '重写'), b('saveNote', '贴上去', 'primary')),
+      row(b('noteEdit', '选职业'), b('clear', '重写'), b('saveNote', '贴上去', 'primary')),
   )
   $('#memo').value = store.memo
   $('#memo').focus()
@@ -203,7 +248,7 @@ function menu() {
       store.endless +
       '</small>' +
       row(b('resume', '回到拳台', 'primary'), b('help', '招式表'), b('share', '分享')) +
-      row(b('noteEdit', '烦心事'), b('closet', '换拳套'), b('endless', '无尽擂台')) +
+      row(b('noteEdit', '职业便签'), b('closet', '换拳套'), b('endless', '无尽擂台')) +
       stages
         .map(
           (v, i) =>
@@ -268,7 +313,7 @@ function help() {
   open(
     'help',
     '出拳有讲究',
-    '<p>双指同时轻点拳台，立即格挡。按住左下角按钮可以持续防守。双指一起滑动能同时出拳，长按后松开能打双重拳。也可以一手蓄力、一手打。瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。第三场起，等提示变成「反击」再出拳，或按住格挡、向下滑闪避。普通场挨打只会断连，无尽擂台三格体力用完就结算。</p><p>一星击倒，二星与三星分别看连击和本场任务。当前目标为 ' +
+    '<p>双指同时轻点拳台，立即格挡。按住左下角按钮可以持续防守。双指一起滑动能同时出拳，长按后松开能打双重拳。也可以一手蓄力、一手打。瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。红条出现时双指格挡，或向下滑闪避。防住后马上还击，普通场回 8 点血。血量归零就输。第三场起连续直拳会被看穿，别忘了换招。无尽擂台只有三格，跨场保留，不能回血。</p><p>从道具上起手，横扫退回加班单、抢金工牌，上挑咖啡能回血，避开红闹钟。两手在 0.45 秒内都打中，额外加 2000 分。键盘 Z / X 处理左 / 右道具。</p><p>击倒得一星。达成连击目标、按顺序完成本关招式各加一星。完成招式还能加 1500 分、晕住对手、充满怒气。当前目标为 ' +
       (6 + m.act * 3) +
       ' 连击、' +
       m.task[0] +
@@ -282,7 +327,7 @@ function settle() {
   series += m.points
   const n = total()
   if (marathon) store.endless = Math.max(store.endless, series)
-  else {
+  else if (!m.lost) {
     store.best[m.i] = Math.max(m.points, store.best[m.i])
     store.marks[m.i] = Math.max(m.grade, store.marks[m.i])
   }
@@ -291,8 +336,11 @@ function settle() {
   endScreen()
 }
 function endScreen() {
+  const failed = m.lost
   const label = failed
-    ? '收工 · 连胜 ' + wave + ' 场'
+    ? marathon
+      ? '收工 · 连胜 ' + wave + ' 场'
+      : '被击倒了'
     : marathon
       ? '无尽 · ' + (wave + 1) + ' 连胜'
       : total() === 18
@@ -302,7 +350,7 @@ function endScreen() {
     'result',
     label,
     '<div class="final"><b class="rating">' +
-      (failed ? 'KO' : rating(m.grade)) +
+      (failed ? '0' : rating(m.grade)) +
       '</b><div><small>' +
       (marathon ? '连续得分' : '本场得分') +
       '</small><br><b class="big">' +
@@ -319,10 +367,26 @@ function endScreen() {
       m.time.toFixed(1) +
       ' 秒　·　下班拳 ' +
       m.supers +
+      ' 次<br>挨打 ' +
+      m.taken +
+      ' 次　·　格挡 ' +
+      m.blocks +
+      ' 次　·　闪避 ' +
+      m.dodges +
       ' 次</p>' +
+      (m.extra.collected
+        ? '<small>打飞道具 ' + m.extra.collected + '　·　双手打卡 ' + m.extra.doubles + '</small>'
+        : '') +
+      '<p>' +
+      m.trial.name +
+      '　' +
+      (m.task[1] ? '★ 完成　+1500' : m.progress + ' / ' + m.trial.steps.length) +
+      '</p>' +
       '<small>' +
       (failed
-        ? '体力用完了 · 无尽纪录 ' + store.endless
+        ? marathon
+          ? '体力用完了 · 无尽纪录 ' + store.endless
+          : '对手还剩 ' + Math.ceil((m.hp / m.max) * 100) + '% 血，双指挡住再还击能回血。'
         : m.reward
           ? '解锁拳套 · ' + m.reward.name
           : target && m.i === Number(qs.get('round')) - 1
@@ -333,10 +397,10 @@ function endScreen() {
               ? '三颗星都拿到了！'
               : m.best < 6 + m.act * 3
                 ? '下个目标 · 打出 ' + (6 + m.act * 3) + ' 连击'
-                : '下个目标 · ' + m.task[0]) +
+                : '试试 ' + m.task[0]) +
       '</small>' +
       (failed
-        ? row(b('retry', '再开一局', 'primary'))
+        ? row(b('retry', marathon ? '再开一局' : '满血再战', 'primary'))
         : row(
             b('retry', '再打一次'),
             b('share', '分享战报'),
@@ -346,7 +410,7 @@ function endScreen() {
   )
 }
 function share() {
-  const final = state === 'end' && !failed
+  const final = state === 'end' && !m.lost
   prev = view
   link = url + '?round=' + (m.i + 1) + (final ? '&score=' + m.points : '')
   if (final)
@@ -403,13 +467,28 @@ sheet.addEventListener('click', async (e) => {
     start(m.i, marathon)
   } else if (id === 'help') help()
   else if (id === 'noteEdit') note()
-  else if (id === 'clear') {
+  else if (el.dataset.job) {
+    const job = jobFor(el.dataset.job)
+    draft = job === m.choice.job ? m.choice : ticket(store, job)
+    preview()
+  } else if (id === 'reroll') {
+    draft = { ...draft, index: (draft.index + 1) % draft.job.lines.length }
+    draft.line = draft.job.lines[draft.index]
+    preview()
+  } else if (id === 'write') writeNote()
+  else if (id === 'pick') {
+    applyTicket(take(store, draft))
+    save()
+    close()
+  } else if (id === 'clear') {
     $('#memo').value = ''
     $('#memo').focus()
   } else if (id === 'saveNote') {
     store.memo = $('#memo').value.trim().slice(0, 8)
+    store.memoOn = !!store.memo
+    store.job = draft.job.id
+    applyTicket(store.memoOn ? draft : take(store, draft))
     save()
-    ring.label(store.memo || lineup[m.i][1])
     close()
   } else if (id === 'share') share()
   else if (id === 'download') {
@@ -457,6 +536,11 @@ function hud() {
   const info = {
     stage: m.i + 1,
     hp: m.hp,
+    progress: m.progress,
+    health: m.health,
+    taken: m.taken,
+    collected: m.extra.collected,
+    doubles: m.extra.doubles,
     max: m.max,
     charge: m.charge,
     streak: m.streak,
@@ -473,8 +557,20 @@ function hud() {
   $('#bar u').style.transform = 'scaleX(' + ratio + ')'
   $('#bar').classList.toggle('critical', ratio < 0.28)
   txt('#score b', String(m.points).padStart(5, '0'))
-  txt('#score small', marathon ? '体力 ' + lives + '/3' : '得分')
-  txt('#round', marathon ? '♥ ' + lives : 'R ' + stage(m.i))
+  const vital = $('#vital')
+  const fraction = m.health / m.capacity
+  if (
+    vital.getAttribute('aria-valuenow') !== String(m.health) ||
+    vital.getAttribute('aria-valuemax') !== String(m.capacity)
+  ) {
+    vital.setAttribute('aria-valuenow', m.health)
+    vital.setAttribute('aria-valuemax', m.capacity)
+    vital.classList.toggle('low', fraction <= 0.34)
+    vital.classList.toggle('endless', marathon)
+    $('#vital u').style.transform = 'scaleX(' + fraction + ')'
+    txt('#vital b', marathon ? m.health + '/3' : m.health)
+  }
+  txt('#round', marathon ? '∞ ' + (wave + 1) : 'R ' + stage(m.i))
   txt('#armor', m.armor > m.phase ? '护甲 ' + (m.armor - m.phase) + ' / ' + m.armor : '')
   $('#super').classList.toggle('full', m.charge >= 100)
   $('#super i').style.transform = 'scaleX(' + m.charge / 100 + ')'
@@ -482,7 +578,13 @@ function hud() {
   if (m.streak < 2) txt('#combo', '')
   else if ($('#combo b')?.textContent !== String(m.streak))
     $('#combo').innerHTML = '<b>' + m.streak + '</b>连击'
+  const step = m.trial.steps[m.progress]
+  const hint = step === '破' ? (m.guarding ? '上划破防' : '等它抱臂') : moves[step]
+  txt('#trial b', m.trial.name)
+  txt('#trial span', step ? hint : '★ +1500')
+  txt('#trial i', m.progress + '/' + m.trial.steps.length)
   const warn = m.warning
+  $('#trial').hidden = warn > 0 || (m.perfect > 0 && step !== '反') || (m.guarding && step !== '破')
   if (warn > 0 && !counterHint) {
     audio.play('alert', 0.42)
     counterHint = true
@@ -495,9 +597,13 @@ function hud() {
         ? '反击！'
         : '双指点按格挡'
       : m.perfect > 0
-        ? '快反击！'
+        ? step === '反'
+          ? ''
+          : '快反击！'
         : m.guarding
-          ? '上划破防'
+          ? step === '破'
+            ? ''
+            : '上划破防'
           : '',
   )
   $('#warning').style.background = warn
@@ -528,6 +634,24 @@ function connect(a) {
     a.x = clamp(dx, -1.2, 1.2)
     a.aim = Math.abs(dx) > 1.15 ? 0 : 1 - 0.21 * Math.abs(dx)
   }
+  const pickup = m.extra.strike(m, a.item, a.kind)
+  if (pickup) {
+    a.result = pickup
+    toast(pickup.tip, 1150)
+    if (a.item.gone) {
+      ring.fx.burst(
+        a.where.clone().set(a.x, a.y, 1.2),
+        pickup.bad ? 0xff1741 : 0xffdb4d,
+        0.85,
+        false,
+        a.item.side,
+      )
+      audio.play(pickup.bad ? 'alert' : pickup.pair ? 'bell' : 'counter', 0.76)
+      ring.hitstop = 0.045
+    }
+    hud()
+    return
+  }
   const res = m.punch(a.kind, a.side, a.aim, a.hold)
   a.result = res
   if (!res) return
@@ -535,7 +659,9 @@ function connect(a) {
     toast('挥空了，瞄准机头', 640)
     return
   }
+  const attached = ring.tag?.parent === ring.rival.root
   const parts = ring.recoil(res, a.x, a.y)
+  if (attached && ring.tag.parent !== ring.rival.root && !res.ko) toast(m.reply + '！', 1150)
   if (res.ult) toast('')
   audio.play(
     res.ko ? 'ko' : res.deflect ? 'guard' : res.counter ? 'counter' : 'smack',
@@ -555,14 +681,21 @@ function connect(a) {
     delay = 1.76
     resetInput()
     toast('')
-  } else if (m.charge === 100 && !m.supers && !m.aware) {
+  } else if (m.progress === m.trial.steps.length && !m.bonus) {
+    m.bonus = m.aware = true
+    game.classList.add('bonus')
+    ring.slow = 0.55
+    audio.play('bell', 0.6)
+    toast('挑战达成 · 下班拳已就绪', 1300)
+  } else if (res.heal) toast('防守反击 · 回血 +' + res.heal, 900)
+  else if (m.charge === 100 && !m.supers && !m.aware) {
     toast('怒气已满 · 点亮下班拳', 1250)
     m.aware = true
   } else if (m.i === 0 && m.hits === 3) toast('按住蓄力，松开打重拳', 1200)
   hud()
 }
-function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1) {
-  if (!m || m.dead || sheet.open) return
+function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1, item = null) {
+  if (!m || m.over || sheet.open) return
   if (kind === 'super') {
     if (m.charge < 100) {
       toast('连续出拳攒怒气', 900)
@@ -574,7 +707,7 @@ function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1) {
   syncGuard()
   // Buffer the next strike per glove. A super uses both hands.
   if (kind !== 'super') {
-    const queue = pending.filter(a => a.side === s && a.kind !== 'super')
+    const queue = pending.filter((a) => a.side === s && a.kind !== 'super')
     if (queue.length >= 2) pending.splice(pending.indexOf(queue[0]), 1)
   }
   trigger()
@@ -585,6 +718,7 @@ function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1) {
   }
   side = s
   pending.push({
+    item,
     kind,
     side: s,
     x,
@@ -599,7 +733,7 @@ function aim(e) {
   return ring.target(e.clientX, e.clientY)
 }
 canvas.onpointerdown = (e) => {
-  if (intents.size >= 2 || sheet.open || m.dead || e.button > 0) return
+  if (intents.size >= 2 || sheet.open || m.over || e.button > 0) return
   e.preventDefault()
   trigger()
   canvas.setPointerCapture(e.pointerId)
@@ -609,11 +743,18 @@ canvas.onpointerdown = (e) => {
     touch: e.pointerType === 'touch',
     paired: !!other,
     id: e.pointerId,
+    item: ring.loot.pick(e.clientX, e.clientY),
     pt: aim(e),
     x: e.clientX,
     y: e.clientY,
     t: e.timeStamp,
-    side: other ? -other.side : e.clientX < innerWidth * 0.48 ? -1 : e.clientX > innerWidth * 0.52 ? 1 : -side,
+    side: other
+      ? -other.side
+      : e.clientX < innerWidth * 0.48
+        ? -1
+        : e.clientX > innerWidth * 0.52
+          ? 1
+          : -side,
   }
   intents.set(e.pointerId, hand)
   guard.touch(other, hand)
@@ -641,6 +782,10 @@ canvas.onpointerup = (e) => {
   const kind = gesture(dx, dy, h, Math.min(innerWidth, innerHeight))
   if (dy > 42 && dy > Math.abs(dx) * 1.1 && h < 0.56) {
     sidestep(a.x < innerWidth / 2 ? -1 : 1)
+    return
+  }
+  if (a.item && !a.item.gone && (kind === 'hook' || kind === 'up' || a.item.type === 'A')) {
+    enqueue(kind, a.side, clamp(a.pt.x, -1.26, 1.26), clamp(a.pt.y, -0.95, 1.05), h, 1, a.item)
     return
   }
   const end = aim(e)
@@ -676,6 +821,7 @@ $('#sound').onclick = () => {
   audio.play('tap')
 }
 $('#menu').onclick = () => {
+  if (m.over) return
   trigger()
   menu()
 }
@@ -689,18 +835,28 @@ $('#guard').onpointerdown = (e) => {
   guard.buttons.add(e.pointerId)
   syncGuard()
 }
-$('#guard').onlostpointercapture = $('#guard').onpointerup = $('#guard').onpointercancel = (e) => {
-  guard.buttons.delete(e.pointerId)
-  syncGuard()
-}
+$('#guard').onlostpointercapture =
+  $('#guard').onpointerup =
+  $('#guard').onpointercancel =
+    (e) => {
+      guard.buttons.delete(e.pointerId)
+      syncGuard()
+    }
 $('#super').onclick = () => enqueue('super', -side)
 addEventListener('keydown', (e) => {
   if (!m || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
   if (sheet.open) {
-    if (e.key === 'Enter' && $('#memo')) $('#saveNote').click()
+    if (e.key === 'Enter' && !e.isComposing && e.target.id === 'memo') $('#saveNote').click()
     return
   }
+  if (m.over) return
   const k = e.code
+  if (k === 'KeyZ' || k === 'KeyX') {
+    const hand = k === 'KeyZ' ? -1 : 1
+    const item = m.extra.lanes.find((o) => o.side === hand && !o.gone)
+    if (item) enqueue(item.type === 'C' ? 'up' : 'hook', hand, hand, 0, 0, 1, item)
+    return
+  }
   if (k === 'Escape') {
     menu()
     return
@@ -715,7 +871,7 @@ addEventListener('keydown', (e) => {
     guard.buttons.add('key')
     syncGuard()
   }
-  if (k === 'KeyF' && !intents.size && !m.dead) {
+  if (k === 'KeyF' && !intents.size && !m.over) {
     trigger()
     intents.set('key', { id: 'key', side: -side, t: performance.now() })
   }
@@ -764,13 +920,15 @@ function frame(now) {
     if (h <= 0.22) continue
     if (!a.began) audio.play('charge', 0.6, a.side * 0.4)
     a.began = true
-    labels.push((a.side < 0 ? '左' : '右') + (h >= 0.62 ? '重拳 · 松开！' : '蓄力 ' + Math.round(h / 0.0062) + '%'))
+    labels.push(
+      (a.side < 0 ? '左' : '右') + (h >= 0.62 ? '重拳 · 松开！' : '蓄力 ' + Math.round(h / 0.0062) + '%'),
+    )
   }
   txt('#hold', blocking && !labels.length ? '格挡' : labels.join('　'))
   for (let i = 0; i < pending.length;) {
     const act = pending[i]
     if (act.kind === 'super' && ring.swings.length) break
-    if (ring.swings.some(a => a.kind === 'super' || a.side === act.side)) {
+    if (ring.swings.some((a) => a.kind === 'super' || a.side === act.side)) {
       i++
       continue
     }
@@ -783,10 +941,14 @@ function frame(now) {
   if (ring.hitstop <= 0) {
     for (const a of ring.swings) {
       a.t += dt
-      if (!a.result && !m.dead && a.t >= a.dur * 0.4) connect(a)
+      if (!a.result && !m.over && a.t >= a.dur * 0.4) connect(a)
     }
-    if (ring.swings.length) ring.swings = ring.swings.filter(a =>
-      a.t < a.dur && !(a.t > a.dur * 0.77 && pending.some(b => b.side === a.side || b.kind === 'super')))
+    if (ring.swings.length)
+      ring.swings = ring.swings.filter(
+        (a) =>
+          a.t < a.dur &&
+          !(a.t > a.dur * 0.77 && pending.some((b) => b.side === a.side || b.kind === 'super')),
+      )
   }
   if (state === 'fight') {
     const event = m.tick(ring.hitstop > 0 ? 0 : dt, blocking, dodgeTime > 0)
@@ -804,16 +966,24 @@ function frame(now) {
       hitRed = event === 'stagger'
       flash = 0.29
       if (event === 'dodge') toast('漂亮闪避！反击加成', 730)
-      if (hitRed && marathon && --lives <= 0) {
-        failed = true
-        m.dead = true
-        settle()
-        return
+      if (hitRed) {
+        hud()
+        if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([35, 28, 55])
+        if (m.lost) {
+          state = 'down'
+          delay = 1.2
+          pending = []
+          resetInput()
+          txt('#ko', '倒地')
+          toast('')
+          hud()
+        } else {
+          toast('血量 −' + m.damage + (m.health <= m.damage ? ' · 再挨一拳就倒！' : ' · 双指格挡'), 1150)
+        }
       }
-      if (hitRed) toast('被击中 · 连击中断', 560)
     }
   }
-  if (state === 'ko' && (delay -= dt) <= 0) {
+  if ((state === 'ko' || state === 'down') && (delay -= dt) <= 0) {
     settle()
     return
   }
@@ -839,6 +1009,7 @@ async function init() {
     start(Number.isInteger(round) && round > 0 && round < 19 ? round - 1 : clamp(store.stage, 0, 17))
     if (round) history.replaceState(null, '', location.pathname)
     $('#boot').hidden = true
+    if (!round && !store.job) note()
     requestAnimationFrame(frame)
   } catch (e) {
     console.error(e)

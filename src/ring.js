@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { Loot } from './loot.js'
+import { marquee } from './marquee.js'
 import { Rival } from './rival.js'
 import { clamp, gloves, palette } from './fight.js'
 import { glove, guardPose } from './glove.js'
@@ -263,6 +265,8 @@ export class Ring {
   }
   set(m, memo) {
     this.m = m
+    this.loot ??= new Loot()
+    this.loot.clear()
     this.fx.clear()
     this.lean = 0
     this.slow = 0
@@ -279,6 +283,10 @@ export class Ring {
       if (this.tag?.parent) cleanup(this.tag)
       this.rival.dispose()
     }
+    if (this.marquee) cleanup(this.marquee)
+    this.marquee = marquee(m)
+    this.scene.add(this.marquee)
+    this.rim.color.set(m.trial.color)
     this.rival = new Rival(m.i)
     this.scene.add(this.rival.root)
     if (this.index !== m.g) {
@@ -308,6 +316,7 @@ export class Ring {
   label(text) {
     if (this.tag?.parent === this.rival.root) cleanup(this.tag)
     this.tag = note(text)
+    this.tag.userData.private = true
     this.rival.root.add(this.tag)
   }
   target(x, y) {
@@ -371,6 +380,13 @@ export class Ring {
             : 1
     const d = dt * speed
     this.t += d
+    const sign = this.marquee
+    if (!reduce) {
+      sign.rotation.z += d * (m.kind % 2 ? -1 : 1) * (0.065 + 0.06 * m.act + (m.bonus ? 0.29 : 0))
+      sign.scale.setScalar(1 + this.hurt * 0.052 + 0.018 * sin(this.t * 2))
+    }
+    sign.material.opacity = m.warning ? .72 : m.bonus ? .73 : .47
+    sign.material.color.setHex(m.warning ? 0xff4141 : 0xffffff)
     this.sway = Math.max(0, this.sway - dt)
     this.hurt = Math.max(0, this.hurt - 4.4 * d)
     this.attack *= Math.exp(-d * 5)
@@ -467,18 +483,19 @@ export class Ring {
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
     this.renderer.render(this.scene, cam)
+    this.loot.draw(this.renderer, m)
     return speed
   }
   picture() {
-    const show = this.tag?.visible
-    if (this.tag) this.tag.visible = false
+    const tags = [this.tag, ...this.fx.parts.map(p => p.o)].filter(o => o?.userData.private && o.visible)
+    for (const tag of tags) tag.visible = false
     this.renderer.render(this.scene, this.cam)
     const c = document.createElement('canvas')
     const k = Math.min(1, 1536 / Math.max(this.canvas.width, this.canvas.height))
     c.width = Math.round(this.canvas.width * k)
     c.height = Math.round(this.canvas.height * k)
     c.getContext('2d').drawImage(this.canvas, 0, 0, c.width, c.height)
-    if (this.tag) this.tag.visible = show
+    for (const tag of tags) tag.visible = true
     return c
   }
 }

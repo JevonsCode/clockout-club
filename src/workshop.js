@@ -776,7 +776,7 @@ export function note(text) {
     c.font = 'bold 25px Arial'
     c.fillStyle = '#663626'
     c.fillText('TO DO   /   18:00', 19, 29)
-    c.font = '1000 106px "Grain Sans",sans-serif'
+    c.font = '900 106px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif'
     c.textAlign = 'center'
     c.fillStyle = '#34171c'
     c.fillText(text, 256, 161, 462)
@@ -789,7 +789,7 @@ export function note(text) {
     c.fill()
   })
   const o = new T.Mesh(
-    new T.PlaneGeometry(1.13, 0.46),
+    new T.PlaneGeometry(text.length >= 6 ? 1.39 : 1.19, 0.49),
     mat(0xffffff, 0, 0.86, { map, side: T.DoubleSide, emissive: 0x362410 }),
   )
   o.position.set(-0.08, -1.02, 0.89)

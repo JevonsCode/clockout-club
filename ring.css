@@ -762,6 +762,290 @@ p {
     font-size: 12px;
   }
 }
+.loot {
+  left: 0;
+  top: 0;
+  z-index: 2;
+  background: #0b1028f5;
+  border: 1px solid;
+  box-shadow: 0 2px 6px #0008;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-weight: 900;
+  font-size: clamp(12px, 3.3vw, 17px);
+  white-space: nowrap;
+}
+@media (max-aspect-ratio: 1/1) {
+  .loot {
+    padding: 2px 5px;
+    font-size: clamp(12px, 3vw, 15px);
+  }
+}
+.loot[data-type='A'] {
+  background: #fff4dc;
+}
+#vital {
+  top: calc(var(--t) + 158px);
+  left: var(--p);
+  display: grid;
+  width: clamp(138px, 16vw, 226px);
+  grid-template-columns: 1fr auto;
+  gap: 3px;
+  font:
+    italic 900 19px/1.2 Arial,
+    sans-serif;
+  color: #ffca71;
+  text-shadow: 1px 2px 4px #030314;
+}
+#vital b {
+  color: white;
+}
+#vital i {
+  grid-column: span 2;
+  grid-row: 2;
+  transform: skew(-12deg);
+  height: 13px;
+  background: #380d1c;
+  border: 2px solid var(--cream);
+  box-shadow: 0 2px 5px #000b;
+  position: relative;
+}
+#vital u {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.18s;
+  background: linear-gradient(90deg, #ff6133, #ffd86c);
+}
+#vital i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(var(--part, 20%) - 2px),
+    #260c21aa calc(var(--part, 20%) - 2px) var(--part, 20%)
+  );
+}
+#vital.endless {
+  --part: 33.33333%;
+}
+#vital.low u {
+  background: #fc1e37;
+}
+#vital.low,
+#vital.low b {
+  color: #ff6464;
+}
+#game[data-state='fight']:has(#vital.low) #vignette {
+  box-shadow: inset 0 0 48px #ff002977;
+  animation: danger 0.8s ease-in-out alternate infinite;
+}
+@keyframes danger {
+  to {
+    box-shadow: inset 0 0 20px #ff363655;
+  }
+}
+#trial {
+  top: calc(var(--t) + 65px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 6px 12px;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 850;
+  background: #080f20e8;
+  border-left: 4px solid var(--accent);
+  box-shadow: 0 3px 14px #0007;
+  border-radius: 3px;
+  transform: skew(-7deg);
+}
+#trial b {
+  color: var(--accent);
+  margin-right: 12px;
+}
+#trial i {
+  margin-left: 10px;
+  font-family: Arial;
+  color: var(--sun);
+}
+#game.bonus #trial {
+  box-shadow: 0 0 14px #ffc54299;
+  border-color: var(--sun);
+}
+#bar em {
+  background: var(--accent);
+}
+#game:is([data-state='ko'], [data-state='end'], [data-state='down']) :is(#trial, #vital, #armor),
+#game[data-state='down'] :is(#buttons, #warning, #combo, #score, #bar, nav, #banner, #hold) {
+  display: none;
+}
+#game[data-state='down'] #ko {
+  font-size: min(20vw, 24vh);
+  letter-spacing: 0.04em;
+  color: #fff5e0;
+  white-space: nowrap;
+}
+#sheet[data-view='jobs'] {
+  background:
+    radial-gradient(ellipse at 0 0, #255361, transparent 53%), linear-gradient(145deg, #162338, #090f21);
+  border: 1px solid #71ecec88;
+  padding-top: 48px;
+  overflow-x: hidden;
+}
+#sheet[data-view='jobs'] h2 {
+  font-size: clamp(23px, 7vw, 32px);
+  text-shadow: 2px 2px #bc3816;
+}
+.stamp {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  background: var(--mint);
+  color: #09192b;
+  font:
+    italic 950 12px/1.8 Arial,
+    sans-serif;
+  padding: 0 26px 0 20px;
+  letter-spacing: 0.09em;
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 0 100%);
+}
+.slip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: #31192a;
+  background: linear-gradient(135deg, #ffed89, #ffd047 85%);
+  padding: 15px 12px;
+  margin: 0 0 20px;
+  rotate: -1.6deg;
+  box-shadow:
+    0 5px #bd621d,
+    0 9px 14px #0008;
+  border-radius: 4px;
+}
+.slip::before {
+  content: '';
+  width: 65px;
+  height: 15px;
+  position: absolute;
+  top: -8px;
+  left: 38%;
+  rotate: 5deg;
+  background: #fffae595;
+}
+.slip strong {
+  font-size: clamp(18px, 5.4vw, 27px);
+  font-weight: 950;
+}
+.slip span {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+  font-weight: 700;
+  color: #803718;
+}
+#sheet #reroll {
+  flex: none;
+  background: transparent;
+  color: #522612;
+  box-shadow: inset 0 0 0 1px #6d330b88;
+  padding: 12px 9px;
+  font-size: 13px;
+}
+.jobs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+#sheet .jobs button {
+  background: #1b2944;
+  padding: 11px 2px;
+  min-height: 44px;
+  touch-action: pan-y;
+}
+#sheet .jobs button[aria-pressed='true'] {
+  background: #113f48;
+  color: var(--mint);
+  box-shadow: inset 0 0 0 2px var(--mint);
+}
+#sheet .jobs button[aria-pressed='true']::before {
+  content: '✓';
+}
+#sheet[data-view='jobs'] p {
+  font-size: 13px;
+  margin: 14px 0;
+}
+#sheet[data-view='jobs'] .row {
+  grid-auto-columns: unset;
+  grid-template-columns: 1fr 1.5fr;
+}
+@media (max-aspect-ratio: 1/1), (max-width: 740px) {
+  #banner {
+    display: none;
+  }
+  #vital {
+    top: var(--t);
+    font-size: 16px;
+    width: min(31vw, 145px);
+  }
+  #trial {
+    top: calc(var(--t) + 110px);
+    font-size: 13px;
+    padding: 5px 8px;
+  }
+  #armor:not(:empty) {
+    top: calc(var(--t) + 148px);
+  }
+  #combo {
+    top: calc(var(--t) + 151px);
+  }
+  #tip {
+    max-width: 96vw;
+    white-space: normal;
+  }
+}
+@media (max-width: 360px) {
+  #sheet .jobs button {
+    font-size: 13px;
+    gap: 2px;
+  }
+  .slip {
+    padding: 12px 6px;
+  }
+  .slip strong {
+    font-size: 16px;
+  }
+  #sheet .slip span {
+    font-size: 11px;
+  }
+}
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  #banner {
+    display: none;
+  }
+  #vital {
+    top: var(--t);
+    font-size: 14px;
+    width: min(21vw, 126px);
+  }
+  #trial {
+    top: calc(var(--t) + 47px);
+    font-size: 12px;
+    padding: 4px;
+  }
+  #armor:not(:empty) {
+    top: calc(var(--t) + 49px);
+  }
+  #combo {
+    top: 33%;
+  }
+  #score {
+    left: var(--p);
+    translate: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;
