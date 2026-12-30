@@ -300,10 +300,10 @@ export class Ring {
         0
     this.flare.intensity = 0
     for (let v of [this.ang, this.spin, this.shift, this.v]) v.set(0, 0, 0)
-    this.swing = null
+    this.swings = []
     this.tag = null
     this.label(memo)
-    this.step(0.001, false, 0, 0)
+    this.step(0.001, false)
   }
   label(text) {
     if (this.tag?.parent === this.rival.root) cleanup(this.tag)
@@ -319,9 +319,6 @@ export class Ring {
     const d = pos.sub(this.cam.position).normalize()
     const pt = this.cam.position.clone().addScaledVector(d, (0.68 - this.cam.position.z) / d.z)
     return pt.sub(this.rival.root.position)
-  }
-  shoot(action) {
-    this.swing = action
   }
   recoil(res, x, y) {
     const { force: f, side: s, ko, kind, ult } = res
@@ -354,7 +351,8 @@ export class Ring {
       this.fx.part(this.tag, 1.3)
     return parts.length
   }
-  step(dt, block, hold, side) {
+  step(dt, block, holds = {}) {
+    const hold = Math.max(holds[-1] || 0, holds[1] || 0)
     const m = this.m,
       root = this.rival.root,
       cam = this.cam
@@ -414,9 +412,9 @@ export class Ring {
     for (const trail of this.traces) trail.visible = false
     for (const hand of this.hands) {
       const s = hand.userData.side
-      guardPose(hand, this.view, tm, this.blocking, hold, side, this.sway)
-      const a = this.swing
-      if (a && (a.side === s || a.kind === 'super')) {
+      guardPose(hand, this.view, tm, this.blocking, holds[s] || 0, s, this.sway)
+      const a = this.swings.find(move => move.side === s || move.kind === 'super')
+      if (a) {
         const u = clamp(a.t / a.dur),
           v = u <= 0.4 ? Math.sin(((u / 0.4) * pi) / 2) : 0.5 + 0.5 * cos((pi * (u - 0.4)) / 0.6)
         const hook = a.kind === 'hook',

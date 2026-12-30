@@ -56,7 +56,7 @@ const url = 'https://jevonscode.github.io/clockout-club/'
 let ring,
   m,
   state = 'idle',
-  intent = null,
+  intents = new Map(),
   blocking = false,
   pending = [],
   side = -1,
@@ -101,7 +101,7 @@ const b = (id, label, style = '', attrs = '') =>
 const row = (...els) => '<div class="row">' + els.join('') + '</div>'
 function open(name, heading, content) {
   view = name
-  intent = null
+  intents.clear()
   block(false)
   pending = []
   txt('#hold', '')
@@ -140,7 +140,7 @@ function start(i, infinite = false, count = 0) {
   prev = ''
   state = 'idle'
   pending = []
-  intent = null
+  intents.clear()
   block(false)
   side = -1
   m = new Match(i, store.glove, wave)
@@ -166,7 +166,7 @@ function start(i, infinite = false, count = 0) {
       : target && i === Number(qs.get('round')) - 1
         ? '好友挑战 · 超过 ' + target + ' 分'
         : !i
-          ? '点按直拳　横滑摆拳　上划勾拳'
+          ? '双指齐拳　横滑摆拳　上划勾拳'
           : lineup[m.i][2],
   )
   $('#float').replaceChildren()
@@ -267,7 +267,7 @@ function help() {
   open(
     'help',
     '出拳有讲究',
-    '<p>瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。第三场起，等提示变成「反击」再出拳，或按住格挡、向下滑闪避。普通场挨打只会断连，无尽擂台三格体力用完就结算。</p><p>一星击倒，二星与三星分别看连击和本场任务。当前目标为 ' +
+    '<p>两根手指各管一只拳，能同时出拳，也能一手蓄力、一手打。瞄准机头或机身，点按直拳，横滑摆拳，上划上勾拳。按住蓄力再松开打重拳，打到空处会断连。怒气满时按下班拳。</p><p>上勾和重拳可破防。第三场起，等提示变成「反击」再出拳，或按住格挡、向下滑闪避。普通场挨打只会断连，无尽擂台三格体力用完就结算。</p><p>一星击倒，二星与三星分别看连击和本场任务。当前目标为 ' +
       (6 + m.act * 3) +
       ' 连击、' +
       m.task[0] +
@@ -543,7 +543,7 @@ function connect(a) {
     txt('#ko', 'K.O.')
     pending = []
     delay = 1.76
-    intent = null
+    intents.clear()
     block(false)
     toast('')
   } else if (m.charge === 100 && !m.supers && !m.aware) {
@@ -561,7 +561,11 @@ function enqueue(kind, s, x = 0, y = 0, hold = 0, aim = 1) {
     }
     pending = []
   }
-  if (pending.length >= 2) pending.shift()
+  // Buffer the next strike per glove. A super uses both hands.
+  if (kind !== 'super') {
+    const queue = pending.filter(a => a.side === s && a.kind !== 'super')
+    if (queue.length >= 2) pending.splice(pending.indexOf(queue[0]), 1)
+  }
   trigger()
   if (state === 'idle') {
     state = 'fight'
@@ -584,23 +588,26 @@ function aim(e) {
   return ring.target(e.clientX, e.clientY)
 }
 canvas.onpointerdown = (e) => {
-  if (intent || sheet.open || m.dead || e.button > 0) return
+  if (intents.size >= 2 || sheet.open || m.dead || e.button > 0) return
   e.preventDefault()
   trigger()
   canvas.setPointerCapture(e.pointerId)
-  intent = {
+  const other = intents.values().next().value
+  if (other) other.paired = true
+  intents.set(e.pointerId, {
+    paired: !!other,
     id: e.pointerId,
     pt: aim(e),
     x: e.clientX,
     y: e.clientY,
     t: performance.now(),
-    side: e.clientX < innerWidth * 0.41 ? -1 : e.clientX > innerWidth * 0.59 ? 1 : -side,
-  }
+    side: other ? -other.side : e.clientX < innerWidth * 0.48 ? -1 : e.clientX > innerWidth * 0.52 ? 1 : -side,
+  })
 }
 canvas.onpointerup = (e) => {
-  if (intent?.id !== e.pointerId) return
-  const a = intent
-  intent = null
+  const a = intents.get(e.pointerId)
+  if (!a) return
+  intents.delete(e.pointerId)
   const dx = e.clientX - a.x,
     dy = e.clientY - a.y,
     h = (performance.now() - a.t) / 1000
@@ -619,14 +626,14 @@ canvas.onpointerup = (e) => {
     y = clamp(p.y, -0.97, 0.58)
   enqueue(
     kind,
-    kind === 'hook' ? -Math.sign(dx) : a.side,
+    kind === 'hook' && !a.paired ? -Math.sign(dx) : a.side,
     x,
     y,
     h,
     Math.max(0.23, 1 - clamp(Math.hypot(p.x - x, p.y - y))),
   )
 }
-canvas.onpointercancel = () => (intent = null)
+canvas.onpointercancel = canvas.onlostpointercapture = e => intents.delete(e.pointerId)
 canvas.oncontextmenu = (e) => e.preventDefault()
 $('#sound').onclick = () => {
   store.muted = !store.muted
@@ -671,9 +678,9 @@ addEventListener('keydown', (e) => {
     trigger()
     block(true)
   }
-  if (k === 'KeyF' && !intent && !m.dead) {
+  if (k === 'KeyF' && !intents.size && !m.dead) {
     trigger()
-    intent = { id: 'key', side: -side, t: performance.now() }
+    intents.set('key', { id: 'key', side: -side, t: performance.now() })
   }
   if (['KeyA', 'KeyD', 'KeyW', 'KeyQ', 'KeyE'].includes(k)) {
     const s = k === 'KeyW' ? -side : ['KeyA', 'KeyQ'].includes(k) ? -1 : 1
@@ -682,14 +689,14 @@ addEventListener('keydown', (e) => {
 })
 addEventListener('keyup', (e) => {
   if (e.code === 'KeyS') block(false)
-  if (e.code === 'KeyF' && intent?.id === 'key') {
-    const a = intent
-    intent = null
+  if (e.code === 'KeyF' && intents.has('key')) {
+    const a = intents.get('key')
+    intents.delete('key')
     enqueue('heavy', a.side, 0, 0, (performance.now() - a.t) * 0.001, null)
   }
 })
 addEventListener('blur', () => {
-  intent = null
+  intents.clear()
   block(false)
   pending = []
 })
@@ -707,22 +714,37 @@ function frame(now) {
   const dt = Math.min(0.052, (now - last) / 1000)
   if (dt < 0.012) return
   last = now
-  const h = intent ? (performance.now() - intent.t) * 0.001 : 0
-  txt('#hold', h > 0.22 ? (h >= 0.62 ? '重拳 · 松开！' : '蓄力 ' + Math.round((h / 0.62) * 100) + '%') : '')
-  if (h > 0.22 && !intent.began) {
-    audio.play('charge', 0.6)
-    intent.began = true
+  const holds = { '-1': 0, 1: 0 }
+  const labels = []
+  for (const a of intents.values()) {
+    const h = (now - a.t) * 0.001
+    holds[a.side] = clamp(h / 0.65)
+    if (h <= 0.22) continue
+    if (!a.began) audio.play('charge', 0.6, a.side * 0.4)
+    a.began = true
+    labels.push((a.side < 0 ? '左' : '右') + (h >= 0.62 ? '重拳 · 松开！' : '蓄力 ' + Math.round(h / 0.0062) + '%'))
   }
-  if (!ring.swing && pending.length) {
-    const act = pending.shift()
-    ring.shoot(act)
+  txt('#hold', labels.join('　'))
+  for (let i = 0; i < pending.length;) {
+    const act = pending[i]
+    if (act.kind === 'super' && ring.swings.length) break
+    if (ring.swings.some(a => a.kind === 'super' || a.side === act.side)) {
+      i++
+      continue
+    }
+    pending.splice(i, 1)
+    ring.swings.push(act)
     audio.play('whoosh', act.kind === 'jab' ? 0.55 : 0.95, act.side * 0.55)
   }
-  if (ring.swing && ring.hitstop <= 0) {
-    let a = ring.swing
-    a.t += dt
-    if (!a.result && a.t >= a.dur * 0.4) connect(a)
-    if (a.t >= a.dur || (a.t > a.dur * 0.77 && pending.length)) ring.swing = null
+  // Advance both hands on the same clock. The first impact's hitstop
+  // must not delay the second glove until after this simulation frame.
+  if (ring.hitstop <= 0) {
+    for (const a of ring.swings) {
+      a.t += dt
+      if (!a.result && !m.dead && a.t >= a.dur * 0.4) connect(a)
+    }
+    if (ring.swings.length) ring.swings = ring.swings.filter(a =>
+      a.t < a.dur && !(a.t > a.dur * 0.77 && pending.some(b => b.side === a.side || b.kind === 'super')))
   }
   if (state === 'fight') {
     const event = m.tick(ring.hitstop > 0 ? 0 : dt, blocking, dodgeTime > 0)
@@ -759,7 +781,7 @@ function frame(now) {
   $('#flash').style.background = hitRed ? '#ff2600' : '#fff4d2'
   dodgeTime = Math.max(0, dodgeTime - dt)
   ring.lean = dodgeSide * Math.sin((Math.PI * dodgeTime) / 0.44)
-  ring.step(dt, blocking, clamp(h / 0.65), intent?.side)
+  ring.step(dt, blocking, holds)
   if (state === 'ko' && !m.captured && ring.kot > 0.39) {
     picture = ring.picture()
     m.captured = true
